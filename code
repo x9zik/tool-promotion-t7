@@ -1,0 +1,2017 @@
+import React, { useState, useMemo, useEffect, useRef } from "react";
+import { User, Building2, Landmark, CalendarDays, Zap, AlertTriangle, Sparkles, Clock, ChevronDown, Gift, Plus, Minus, X, Download, SlidersHorizontal } from "lucide-react";
+
+// ============== DỮ LIỆU ==============
+
+// Tiers khách hàng CÁ NHÂN: base = "31 ngày vàng", flash = tổng ưu đãi khi nạp 1/7–7/7
+// (Flash sale +4% chỉ áp dụng cho mức nạp >= 5 triệu)
+const INDIVIDUAL = [
+  { label: "Từ 500 nghìn đến dưới 1 triệu", base: 8, flash: 8, hsd: 30, min: 500000, max: 1000000 },
+  { label: "Từ 1 triệu đến dưới 2 triệu", base: 10, flash: 10, hsd: 30, min: 1000000, max: 2000000 },
+  { label: "Từ 2 triệu đến dưới 5 triệu", base: 12, flash: 12, hsd: 180, min: 2000000, max: 5000000 },
+  { label: "Từ 5 triệu đến dưới 10 triệu", base: 16, flash: 20, hsd: 180, min: 5000000, max: 10000000 },
+  { label: "Từ 10 triệu đến dưới 20 triệu", base: 20, flash: 24, hsd: 180, min: 10000000, max: 20000000 },
+  { label: "Từ 20 triệu đến dưới 50 triệu", base: 24, flash: 28, hsd: 180, min: 20000000, max: 50000000 },
+  { label: "Từ 50 triệu đến dưới 100 triệu", base: 26, flash: 30, hsd: 180, min: 50000000, max: 100000000 },
+  { label: "Từ 100 triệu đến dưới 300 triệu", base: 28, flash: 32, hsd: 180, min: 100000000, max: 300000000 },
+  { label: "Từ 300 triệu trở lên", base: 30, flash: 34, hsd: 180, min: 300000000, max: null },
+];
+
+// Tiers khách hàng DOANH NGHIỆP (Flash sale +4% chỉ áp dụng cho mức nạp >= 10 triệu)
+const ENTERPRISE = [
+  { label: "Từ 5 đến dưới 10 triệu", base: 12, flash: 12, hsd: 30, min: 5000000, max: 10000000 },
+  { label: "Từ 10 đến dưới 20 triệu", base: 18, flash: 22, hsd: 180, min: 10000000, max: 20000000 },
+  { label: "Từ 20 đến dưới 50 triệu", base: 22, flash: 26, hsd: 180, min: 20000000, max: 50000000 },
+  { label: "Từ 50 đến dưới 100 triệu", base: 26, flash: 30, hsd: 180, min: 50000000, max: 100000000 },
+  { label: "Từ 100 đến dưới 300 triệu", base: 29, flash: 33, hsd: 180, min: 100000000, max: 300000000 },
+  { label: "Từ 300 đến dưới 600 triệu", base: 33, flash: 37, hsd: 180, min: 300000000, max: 600000000 },
+  { label: "Từ 600 triệu đến dưới 1 tỷ", base: 35, flash: 39, hsd: 180, min: 600000000, max: 1000000000 },
+  { label: "Từ 1 tỷ trở lên", base: 36, flash: 40, hsd: 180, min: 1000000000, max: null },
+];
+
+// Lãi suất trả góp (đã gồm VAT). r = [3,6,9,12 tháng]; null = không hỗ trợ kỳ hạn đó.
+// restricted = ngân hàng hạn chế tư vấn (khoanh đỏ).
+const BANKS = [
+  { name: "ACB", r: [2.10, 3.60, 5.10, 6.60] },
+  { name: "BIDV", r: [2.10, 3.50, 4.40, 5.60] },
+  { name: "UOB/Citibank", r: [3.00, 4.00, 6.00, 7.00] },
+  { name: "Eximbank", r: [1.80, 3.50, 4.60, 6.50] },
+  { name: "HD Bank", r: [2.40, 2.90, 4.50, 4.90], restricted: true },
+  { name: "HomeCredit", r: [3.90, 5.00, 7.00, 8.00], restricted: true },
+  { name: "HSBC", r: [2.50, 4.10, 5.50, 7.20] },
+  { name: "KienLong", r: [1.65, 2.70, 3.75, 5.00] },
+  { name: "LPB", r: [1.60, 2.70, 3.50, 4.10] },
+  { name: "Maritime Bank", r: [1.60, 2.60, 3.60, 4.60], restricted: true },
+  { name: "MBBank", r: [2.60, 3.60, 5.20, 5.40] },
+  { name: "mCredit", r: [1.92, 2.25, 3.57, null], restricted: true },
+  { name: "Nam Á", r: [null, 1.90, 2.20, 3.10] },
+  { name: "OCB", r: [1.80, 2.10, 2.60, 3.10] },
+  { name: "PVComBank", r: [1.60, 2.40, 3.60, 4.60] },
+  { name: "Sacombank", r: [2.50, 4.40, 6.40, 8.30] },
+  { name: "SCB", r: [2.14, 3.24, 4.20, 5.30] },
+  { name: "SeaBank", r: [1.90, 2.80, 4.60, 5.60] },
+  { name: "SHB", r: [1.80, 2.00, 3.10, 4.10] },
+  { name: "Shinhan Bank", r: [null, 3.10, 3.60, 4.60] },
+  { name: "Standard Chartered", r: [2.25, 3.35, 4.45, 6.10] },
+  { name: "Techcombank", r: [2.80, 3.76, 5.20, 6.06] },
+  { name: "TPBank", r: [2.25, 3.90, 5.22, 6.65] },
+  { name: "VIB", r: [3.25, 3.90, 5.55, 6.65] },
+  { name: "BVBank", r: [3.00, 4.00, 6.00, 7.00] },
+  { name: "Vietcombank", r: [3.25, 4.90, 6.00, 7.65] },
+  { name: "VietinBank", r: [2.10, 3.10, 4.50, 6.00] },
+  { name: "VPBank", r: [2.79, 2.80, null, 7.20] },
+  { name: "Lotte Finance", r: [1.81, 2.47, 3.57, 4.56] },
+  { name: "Shinhan Finance", r: [1.60, 3.10, 3.60, 4.60] },
+  { name: "WooriBank", r: [1.60, 2.10, 3.10, 3.60] },
+  { name: "NCB", r: [2.50, 4.20, 5.80, 7.50] },
+  { name: "VietBank", r: [2.00, 2.70, 4.20, 5.60] },
+];
+
+const TERMS = [3, 6, 9, 12];
+
+// Gói Tin VIP — "Giá trọn gói" CHƯA gồm 8% VAT. Sắp giảm dần theo giá.
+const VIP_PACKAGES = [
+  { name: "VIP Kim Cương", net: 50000000, cashback: 12, km: 3, color: "text-red-600", chip: "bg-red-50 border-red-200" },
+  { name: "VIP Chung", net: 40000000, cashback: 10, km: 3, color: "text-slate-700", chip: "bg-slate-100 border-slate-200" },
+  { name: "VIP Vàng", net: 20000000, cashback: 8, km: 2, color: "text-amber-500", chip: "bg-amber-50 border-amber-200" },
+  { name: "VIP Bạc", net: 10909091, cashback: 8, km: 2, color: "text-teal-600", chip: "bg-teal-50 border-teal-200" },
+];
+// gross (gồm VAT) = net × 1.08; trả về gói giá cao nhất mà giá trị HĐ (gồm VAT) đủ đăng ký
+const findTopPackage = (grossAmount) => {
+  if (grossAmount == null || isNaN(grossAmount)) return null;
+  for (const p of VIP_PACKAGES) if (grossAmount >= Math.round(p.net * 1.08)) return p;
+  return null;
+};
+
+// KM THÔNG THƯỜNG (tháng không có chương trình lớn)
+const NORMAL_INDIVIDUAL = [
+  { min: 0, max: 2000000, rate: 0 },
+  { min: 2000000, max: 5000000, rate: 2 },
+  { min: 5000000, max: 10000000, rate: 4 },
+  { min: 10000000, max: 20000000, rate: 6 },
+  { min: 20000000, max: 50000000, rate: 8 },
+  { min: 50000000, max: null, rate: 10 },
+];
+const NORMAL_ENTERPRISE = [
+  { min: 0, max: 10000000, rate: 0 },
+  { min: 10000000, max: 20000000, rate: 5 },
+  { min: 20000000, max: 50000000, rate: 7 },
+  { min: 50000000, max: 100000000, rate: 10 },
+  { min: 100000000, max: 300000000, rate: 12 },
+  { min: 300000000, max: null, rate: 14 },
+];
+const findNormalRate = (custType, amount) => {
+  if (amount == null || isNaN(amount)) return null;
+  const table = custType === "individual" ? NORMAL_INDIVIDUAL : NORMAL_ENTERPRISE;
+  for (const t of table) if (amount >= t.min && (t.max == null || amount < t.max)) return t.rate;
+  return 0;
+};
+
+// ============== HELPERS ==============
+const fmtPct = (v) => (v == null ? "—" : `${Number.isInteger(v) ? v : v.toFixed(2)}%`);
+const PKG_COLOR_HINTS = [
+  { kw: "kim cương", cls: "text-red-600" },
+  { kw: "chung", cls: "text-slate-700" },
+  { kw: "vàng", cls: "text-amber-500" },
+  { kw: "bạc", cls: "text-teal-600" },
+];
+const pkgNameColor = (txt) => {
+  const s = (txt || "").toLowerCase();
+  const hit = PKG_COLOR_HINTS.find((h) => s.includes(h.kw));
+  return hit ? hit.cls : "text-slate-800";
+};
+const fmtVnd = (n) => (n ? n.toLocaleString("vi-VN") : "");
+const roundD = (n) => Math.round(n); // làm tròn đến hàng đơn vị (đồng)
+const VAT = 0.08;
+const preVat = (gross) => (gross == null ? null : gross / (1 + VAT)); // giá trị nạp sau khi bỏ VAT 8%
+const bonusMoney = (gross, rate) =>
+  gross == null || rate == null ? null : roundD((preVat(gross) * rate) / 100); // tiền KM tính trên giá trị trước VAT
+const fmtNet = (n) => `${n >= 0 ? "+" : ""}${(Math.round(n * 10) / 10).toString()}%`;
+const fmtTrieu = (n) => (n / 1e6).toLocaleString("vi-VN", { maximumFractionDigits: 1 });
+const shortAmt = (v) => (v >= 1e9 ? `${(v / 1e9).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} tỷ` : `${Math.round(v / 1e6)}tr`);
+const shortTier = (t) => (t.max == null ? `≥${shortAmt(t.min)}` : `${shortAmt(t.min)}–${shortAmt(t.max)}`);
+const fmtMonths = (x) => x.toLocaleString("vi-VN", { maximumFractionDigits: 1 });
+// hệ số nhân thời gian KM gói theo số gói khách mua (so với giá gói được gán)
+const pkgTimeMultiplier = (grossAmount, pkg) => {
+  if (grossAmount == null || pkg == null) return 1;
+  const ratio = grossAmount / Math.round(pkg.net * 1.08);
+  if (ratio >= 2) return 2;
+  if (ratio >= 1.5) return 1.5;
+  return 1;
+};
+const parseDigits = (s) => {
+  const d = (s || "").replace(/\D/g, "");
+  return d ? parseInt(d, 10) : null;
+};
+const findTier = (tiers, amount) => {
+  if (amount == null || isNaN(amount)) return null;
+  for (const t of tiers) {
+    if (amount >= t.min && (t.max == null || amount < t.max)) return t;
+  }
+  return null; // dưới mức tối thiểu được hưởng KM
+};
+
+// Mức cộng dồn của một bậc: chỉ +10% ở bậc CÓ siêu bão (flash > base); bậc nhỏ (flash = base) giữ nguyên base
+const cdBonusRate = (tier) => (tier == null ? null : tier.flash > tier.base ? tier.base + 10 : tier.base);
+
+// ============== APP ==============
+export default function App() {
+  const [custType, setCustType] = useState("individual"); // individual | enterprise
+  const [bankName, setBankName] = useState(BANKS[0].name);
+  const [day, setDay] = useState(() => Math.min(31, Math.max(1, new Date().getDate()))); // mặc định = ngày hiện tại
+  const [curMonth, setCurMonth] = useState(() => new Date().getMonth() + 1); // tháng nạp (2026)
+  const [calOpen, setCalOpen] = useState(false);
+  const [topCalMonth, setTopCalMonth] = useState(() => new Date().getMonth() + 1); // tháng đang xem trên lịch đầu trang
+  const [instCalOpen, setInstCalOpen] = useState(false); // lịch chọn ngày ở Bảng trả góp (Mục 5)
+  const [amounts, setAmounts] = useState(["", "", ""]); // 3 gói nạp để so sánh
+  const [amounts2, setAmounts2] = useState(["", "", ""]); // bảng bóc tách KM
+  const [amount3, setAmount3] = useState(""); // phân tích lợi ích theo gói (1 số tiền)
+  const [amounts4, setAmounts4] = useState(["10.000.000", "15.000.000", "20.000.000"]); // bảng bối cảnh
+  const [cdRows, setCdRows] = useState([{ amt: "", early: false }]); // GĐ1: giao dịch đã nạp 1.7–12.7
+  const [cdScn, setCdScn] = useState(["", "", ""]); // GĐ2: 3 kịch bản nạp thêm 13.7–27.7
+  const [cdGroup, setCdGroup] = useState("n1"); // n1 = chưa nạp 1.7–12.7 · n2 = đã nạp 1.7–12.7
+  const [cdGd2, setCdGd2] = useState([{ day: Math.min(27, Math.max(13, new Date().getDate())), amt: "" }]); // các lần nạp thực tế GĐ2 (ngày + số tiền)
+  const [cdCalOpen, setCdCalOpen] = useState(null); // chỉ số dòng Bước 2 đang mở lịch chọn ngày
+  const [calMonth, setCalMonth] = useState(7); // tháng đang hiển thị trên lịch Bước 2 (2026)
+  const [cdHidden, setCdHidden] = useState({}); // Bước 2: các tiêu chí đang ẩn { key: true }
+  const [cdCustomize, setCdCustomize] = useState(false); // mở panel tùy chỉnh hiển thị
+  const [phone, setPhone] = useState(""); // SĐT hiển thị dòng trên của "Liên hệ ngay"
+  const [contactName, setContactName] = useState(""); // Tên tư vấn viên hiển thị dòng dưới
+  const [colW, setColW] = useState({ detail: [300] }); // { tableKey: [w0,w1,...] } — độ rộng cột (px); mặc định cột Giá trị HĐ ~300px
+  const [detailRateHidden, setDetailRateHidden] = useState({ base: false, flash: false, total: false }); // ẩn/hiện các cột tỷ lệ % ở Phần 2
+  const [pkgName, setPkgName] = useState({}); // ghi đè TÊN gói tin (tự tô màu theo brand) từng dòng Phần 2
+  const [pkgDetail, setPkgDetail] = useState({}); // ghi đè phần chi tiết (Hoàn tiền/KM) từng dòng Phần 2
+  const [secVis, setSecVis] = useState({ 1: true, 2: true, 3: false, 4: false, 5: false }); // ẩn/hiện các section
+  const [rowH, setRowH] = useState({}); // { tableKey: [h0,h1,...] } — chiều cao hàng (px)
+  const [detailScale, setDetailScale] = useState(1); // tỉ lệ co bảng 1 để khít vùng banner
+  const bandRef = useRef(null);
+  const capRef = useRef(null);
+  const contactRef = useRef(null); // ô chứa thông tin "Liên hệ ngay" (tự co)
+  const phoneLineRef = useRef(null);
+  const nameLineRef = useRef(null);
+
+  const setAmount = (i, val) => {
+    const next = [...amounts];
+    next[i] = fmtVnd(parseDigits(val));
+    setAmounts(next);
+  };
+  const setAmount2 = (i, val) => {
+    const next = [...amounts2];
+    next[i] = fmtVnd(parseDigits(val));
+    setAmounts2(next);
+  };
+  const addRow2 = () => setAmounts2((a) => (a.length < 10 ? [...a, ""] : a));
+  const removeRow2 = (i) => setAmounts2((a) => (a.length > 1 ? a.filter((_, idx) => idx !== i) : a));
+  // Lấy số tiền 3 phương án (Bước 2 – Phần 1) điền sẵn vào 3 ô Giá trị HĐ đầu của Phần 2
+  useEffect(() => {
+    setAmounts2((prev) => {
+      const next = [...prev];
+      while (next.length < 3) next.push("");
+      for (let i = 0; i < 3; i++) next[i] = cdScn[i] || "";
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cdScn[0], cdScn[1], cdScn[2]]);
+  // Điền sẵn 3 phương án vào Bảng bối cảnh (Mục 3) và Bảng trả góp (Mục 5) — vẫn cho phép sửa
+  useEffect(() => {
+    setAmounts4((prev) => {
+      const next = [...prev];
+      while (next.length < 3) next.push("");
+      for (let i = 0; i < 3; i++) next[i] = cdScn[i] || "";
+      return next;
+    });
+    setAmounts((prev) => {
+      const next = [...prev];
+      while (next.length < 3) next.push("");
+      for (let i = 0; i < 3; i++) next[i] = cdScn[i] || "";
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cdScn[0], cdScn[1], cdScn[2]]);
+  const setAmount4 = (i, val) => {
+    const next = [...amounts4];
+    next[i] = fmtVnd(parseDigits(val));
+    setAmounts4(next);
+  };
+  const addRow4 = () => setAmounts4((a) => (a.length < 10 ? [...a, ""] : a));
+  const removeRow4 = (i) => setAmounts4((a) => (a.length > 1 ? a.filter((_, idx) => idx !== i) : a));
+
+  // ===== Công cụ cộng dồn (13.7–27.7) =====
+  const setCdAmt = (i, val) => setCdRows((rows) => rows.map((r, idx) => (idx === i ? { ...r, amt: fmtVnd(parseDigits(val)) } : r)));
+  const setCdEarly = (i, val) => setCdRows((rows) => rows.map((r, idx) => (idx === i ? { ...r, early: val } : r)));
+  const addCdRow = () => setCdRows((rows) => (rows.length < 15 ? [...rows, { amt: "", early: false }] : rows));
+  const removeCdRow = (i) => setCdRows((rows) => (rows.length > 1 ? rows.filter((_, idx) => idx !== i) : rows));
+  const setScn = (i, val) => setCdScn((s) => s.map((v, idx) => (idx === i ? fmtVnd(parseDigits(val)) : v)));
+
+
+  // ===== Kéo chỉnh độ rộng cột / chiều cao hàng =====
+  const startCol = (key, i) => (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const th = e.currentTarget.closest("th") || e.currentTarget.parentElement;
+    const startW = th.getBoundingClientRect().width;
+    const startX = e.clientX;
+    const move = (ev) => {
+      const w = Math.max(48, Math.round(startW + (ev.clientX - startX)));
+      setColW((p) => {
+        const a = [...(p[key] || [])];
+        a[i] = w;
+        return { ...p, [key]: a };
+      });
+    };
+    const up = () => {
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", up);
+    };
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", up);
+  };
+  const startRow = (key, i) => (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const tr = e.currentTarget.closest("tr");
+    const startH = tr.getBoundingClientRect().height;
+    const startY = e.clientY;
+    const move = (ev) => {
+      const h = Math.max(32, Math.round(startH + (ev.clientY - startY)));
+      setRowH((p) => {
+        const a = [...(p[key] || [])];
+        a[i] = h;
+        return { ...p, [key]: a };
+      });
+    };
+    const up = () => {
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", up);
+    };
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", up);
+  };
+  const colgroupFor = (key, n) => (
+    <colgroup>
+      {Array.from({ length: n }).map((_, i) => (
+        <col key={i} style={colW[key]?.[i] ? { width: colW[key][i] + "px" } : undefined} />
+      ))}
+    </colgroup>
+  );
+  const resizeRowFor = (key, n) => (
+    <tr data-html2canvas-ignore="true">
+      {Array.from({ length: n }).map((_, i) => (
+        <th key={i} className="p-0">
+          <div
+            onPointerDown={startCol(key, i)}
+            title="Kéo để chỉnh độ rộng cột"
+            className="h-2.5 w-full cursor-col-resize bg-slate-200 hover:bg-red-300 border-r border-white"
+          />
+        </th>
+      ))}
+    </tr>
+  );
+  const rowHandle = (key, i) => (
+    <div
+      onPointerDown={startRow(key, i)}
+      data-html2canvas-ignore="true"
+      title="Kéo để chỉnh chiều cao hàng"
+      className="absolute left-0 right-0 bottom-0 h-1.5 cursor-row-resize hover:bg-red-300/60"
+    />
+  );
+
+  const bank = useMemo(() => BANKS.find((b) => b.name === bankName), [bankName]);
+  const tiers = custType === "individual" ? INDIVIDUAL : ENTERPRISE;
+  const isFlash = curMonth === 7 && day >= 1 && day <= 7;
+  const isSieuBao = curMonth === 7 && day >= 13 && day <= 27; // GĐ2: Siêu bão KM cộng dồn (13–27/7)
+
+  // Tỷ lệ KM cho MỘT lần nạp theo ngày (giai đoạn chương trình)
+  const depRate = (month, dd, g) => {
+    const t = findTier(tiers, g);
+    if (!t) return null;
+    const thr = custType === "individual" ? 3000000 : 10000000;
+    if (month === 7) {
+      if (dd >= 13 && dd <= 27) return g >= thr ? cdBonusRate(t) : t.base; // GĐ2 Siêu bão cộng dồn
+      if (dd >= 1 && dd <= 7) return t.flash; // Flash sale 1–7/7
+      return t.base; // 31 ngày vàng (8–12, 28–31)
+    }
+    return findNormalRate(custType, g); // tháng thường
+  };
+  const depProgLabel = (month, dd) => {
+    if (month === 7) {
+      if (dd >= 13 && dd <= 27) return "Siêu bão cộng dồn (13–27/7)";
+      if (dd >= 1 && dd <= 7) return "Flash sale (1–7/7)";
+      return "31 ngày vàng (T7)";
+    }
+    return "Tháng thường";
+  };
+  // Thời hạn sử dụng tiền KM theo giai đoạn của ngày nạp
+  const hsdText = (month, dd) => {
+    if (month === 7) {
+      if (dd >= 13 && dd <= 27) return "HSD: KM cơ sở 180 ngày · phần cộng dồn +10% 90 ngày";
+      if (dd >= 1 && dd <= 7) return "HSD: KM cơ sở 180 ngày · phần Flash +4% 90 ngày";
+      return "HSD tiền KM: 180 ngày";
+    }
+    return "HSD tiền KM: 180 ngày (tháng thường)";
+  };
+  const dRate = { base: !detailRateHidden.base, flash: !detailRateHidden.flash, total: !detailRateHidden.total };
+  const nDetail = 4 + (dRate.base ? 1 : 0) + (dRate.flash ? 1 : 0) + (dRate.total ? 1 : 0); // số cột bảng chi tiết (4 cột cố định + các cột %)
+
+  // Lịch tháng 7/2026
+  const firstWeekday = new Date(2026, 6, 1).getDay(); // 0=CN ... 6=T7
+  const daysInMonth = 31;
+  const calCells = [];
+  for (let i = 0; i < firstWeekday; i++) calCells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) calCells.push(d);
+
+  // Lịch Bước 2 theo tháng đang xem (calMonth, năm 2026)
+  const calMonFirst = new Date(2026, calMonth - 1, 1).getDay();
+  const calMonDays = new Date(2026, calMonth, 0).getDate();
+  const calMonCells = [];
+  for (let i = 0; i < calMonFirst; i++) calMonCells.push(null);
+  for (let d = 1; d <= calMonDays; d++) calMonCells.push(d);
+
+  // Lịch bộ chọn đầu trang theo tháng đang xem (topCalMonth, 2026)
+  const topFirst = new Date(2026, topCalMonth - 1, 1).getDay();
+  const topDays = new Date(2026, topCalMonth, 0).getDate();
+  const topCalCells = [];
+  for (let i = 0; i < topFirst; i++) topCalCells.push(null);
+  for (let d = 1; d <= topDays; d++) topCalCells.push(d);
+
+  // Phân tích lợi ích theo gói (1 số tiền)
+  const amt3 = parseDigits(amount3);
+  const tier3 = findTier(tiers, amt3);
+  const promo3 = tier3 ? depRate(curMonth, day, amt3) : null;
+  const normalRate3 = findNormalRate(custType, amt3);
+  const base3 = preVat(amt3);
+  const normalMoney3 = bonusMoney(amt3, normalRate3);
+  const kmMoney3 = bonusMoney(amt3, promo3);
+
+  // Bảng bối cảnh: tính chênh lệch giữa KM lớn (31 ngày vàng) và tháng thường
+  const ctxRows = amounts4.map((s) => {
+    const amount = parseDigits(s);
+    const tier = findTier(tiers, amount);
+    const normalRate = findNormalRate(custType, amount);
+    const kmRate = tier ? depRate(curMonth, day, amount) : null; // mức KM theo ngày nạp (giai đoạn tương ứng)
+    const normalMoney = bonusMoney(amount, normalRate);
+    const kmMoney = bonusMoney(amount, kmRate);
+    const diff = normalMoney != null && kmMoney != null ? kmMoney - normalMoney : null;
+    return { s, amount, tier, normalRate, kmRate, normalMoney, kmMoney, diff };
+  });
+  const ctxDiffs = ctxRows.map((r) => r.diff).filter((d) => d != null);
+  const ctxMin = ctxDiffs.length ? Math.min(...ctxDiffs) : null;
+  const ctxMax = ctxDiffs.length ? Math.max(...ctxDiffs) : null;
+
+  // ===== Tính ưu đãi CỘNG DỒN (13.7–27.7) — Nhóm 1 (chưa nạp 1.7–12.7) / Nhóm 2 (đã nạp) =====
+  const cdThreshold = custType === "individual" ? 3000000 : 10000000; // ngưỡng /GD cho Nhóm 1
+  const cdN2 = cdGroup === "n2";
+  const cdParsed = cdRows.map((r) => {
+    const g = parseDigits(r.amt);
+    const t = g != null ? findTier(tiers, g) : null;
+    const baseB = g != null && t ? bonusMoney(g, t.base) : 0; // KM base (đối chiếu trừ cộng dồn)
+    const flashB = g != null && t && cdN2 && r.early ? bonusMoney(g, t.flash - t.base) : 0; // nạp sớm (Nhóm 2 giữ)
+    const elig1 = g != null && g >= cdThreshold; // đủ ĐK /GD (Nhóm 1)
+    return { g, t, baseB, flashB, elig1 };
+  });
+  // Nền tảng lũy kế (P) & đã nhận cơ sở để trừ (cdBase)
+  let cdP = 0,
+    cdBaseRecv = 0,
+    cdFlash = 0;
+  if (cdN2) {
+    // Nhóm 2: toàn bộ 1.7–12.7 vào lũy kế; đã nhận cơ sở = KM base (KHÔNG trừ nạp sớm)
+    cdParsed.forEach((x) => {
+      cdP += x.g || 0;
+      cdBaseRecv += x.baseB || 0;
+      cdFlash += x.flashB || 0;
+    });
+  } else {
+    // Nhóm 1: chỉ GD đủ ngưỡng vào lũy kế; đã nhận = tổng cộng dồn trên lũy kế đó
+    cdParsed.forEach((x) => {
+      if (x.elig1) cdP += x.g || 0;
+    });
+    const tP = cdP > 0 ? findTier(tiers, cdP) : null;
+    cdBaseRecv = tP ? bonusMoney(cdP, cdBonusRate(tP)) : 0;
+  }
+  const cdGate = cdN2 ? Math.round(0.3 * cdP) : null; // Nhóm 2: cần nạp thêm ≥ 30% tổng đã nạp
+  // Lũy kế & KM đã nhận TÍCH LUỸ qua Bước 2 (nền cho Bước 3) — khớp đúng logic bảng Bước 2
+  const cdAccum = (() => {
+    let Prun = cdP, cumPrev = cdBaseRecv, gd2Sum = 0;
+    const order = cdGd2.map((r) => ({ month: r.month || 7, day: r.day, g: parseDigits(r.amt) })).filter((r) => r.g != null);
+    order.sort((a, b) => a.month * 100 + a.day - (b.month * 100 + b.day));
+    order.forEach((dep) => {
+      if (!(dep.month === 7 && dep.day >= 13 && dep.day <= 27)) return; // chỉ GD trong cửa sổ cộng dồn vào lũy kế
+      const g = dep.g;
+      const tg = findTier(tiers, g);
+      const recvNow = tg ? bonusMoney(g, tg.base) : 0;
+      if (cdN2) {
+        Prun += g;
+        gd2Sum += g;
+        const gateMet = cdP > 0 && gd2Sum >= cdGate;
+        if (gateMet) {
+          const rr = cdBonusRate(findTier(tiers, Prun));
+          if (rr != null) cumPrev = bonusMoney(Prun, rr);
+        } else {
+          cumPrev += recvNow;
+        }
+      } else if (g >= cdThreshold) {
+        Prun += g;
+        const rr = cdBonusRate(findTier(tiers, Prun));
+        if (rr != null) cumPrev = bonusMoney(Prun, rr);
+      }
+    });
+    return { P: Prun, recv: cumPrev };
+  })();
+  const cdScenarios = cdScn.map((s) => {
+    const x = parseDigits(s);
+    if (x == null) return null;
+    const tx = findTier(tiers, x);
+    const r1 = tx ? tx.base : null;
+    const recvNow = r1 != null ? bonusMoney(x, r1) : 0; // nhận ngay theo 31 ngày vàng
+    const Ltmp = cdAccum.P + x; // lũy kế dự kiến = (đã nạp Bước 1 + Bước 2) + nạp thêm
+    // Điều kiện đủ ĐK cộng dồn — Nhóm 1: mỗi GD ≥ ngưỡng (3tr CN/10tr DN); Nhóm 2: chỉ cần ≥ 30% tổng đã nạp (KHÔNG yêu cầu giá trị tối thiểu)
+    let eligible = true,
+      reason = null,
+      belowTier = false;
+    if (cdN2) {
+      if (!(cdP > 0)) {
+        eligible = false;
+        reason = "chưa có nạp GĐ1";
+      } else if (x < cdGate) {
+        eligible = false;
+        reason = "< 30% tổng đã nạp";
+      }
+    } else {
+      if (x < cdThreshold) {
+        eligible = false;
+        reason = "< " + shortAmt(cdThreshold) + "/GD";
+      }
+    }
+    let L = null,
+      r2 = null,
+      newTotal = null,
+      benefit = recvNow,
+      extra = 0;
+    if (eligible) {
+      L = Ltmp;
+      const tl = findTier(tiers, L);
+      r2 = cdBonusRate(tl);
+      newTotal = r2 != null ? bonusMoney(L, r2) : null; // tổng ưu đãi cộng dồn trên lũy kế
+      benefit = newTotal != null ? Math.max(0, newTotal - cdAccum.recv) : recvNow; // KH nhận cho lần nạp này (trừ KM đã nhận tích luỹ qua Bước 2)
+      extra = Math.max(0, benefit - recvNow); // phần cộng dồn cộng thêm
+    }
+    const total = benefit;
+    const pct = x ? (total / preVat(x)) * 100 : null;
+    // Tỷ lệ KM thực tế cuối cùng trên TỔNG nạp (lũy kế), bao gồm 4% Early Bird đã nhận (Nhóm 2)
+    const totalNap = cdAccum.P + x;
+    const finalKM = (eligible ? newTotal || 0 : cdAccum.recv + recvNow) + cdFlash;
+    const finalRate = totalNap ? (finalKM / preVat(totalNap)) * 100 : null;
+    return { x, tx, r1, recvNow, eligible, reason, belowTier, L, r2, newTotal, extra, total, pct, totalNap, finalKM, finalRate };
+  });
+
+  const setGd2Amt = (i, val) => setCdGd2((rows) => rows.map((r, idx) => (idx === i ? { ...r, amt: fmtVnd(parseDigits(val)) } : r)));
+  const setGd2Date = (i, month, day) => setCdGd2((rows) => rows.map((r, idx) => (idx === i ? { ...r, month, day } : r)));
+  const addGd2 = () => setCdGd2((rows) => (rows.length < 12 ? [...rows, { month: 7, day: Math.min(27, Math.max(13, new Date().getDate())), amt: "" }] : rows));
+  const removeGd2 = (i) => setCdGd2((rows) => (rows.length > 1 ? rows.filter((_, idx) => idx !== i) : rows));
+
+  // Xác định chương trình KM theo NGÀY nạp
+  const depProgram = (month, day, g) => {
+    if (month === 7 && day >= 13 && day <= 27) return { type: "congdon", label: "Siêu bão cộng dồn" };
+    if (month === 7) {
+      const flash = day >= 1 && day <= 7;
+      const t = findTier(tiers, g);
+      const rate = t ? (flash ? t.flash : t.base) : null;
+      return { type: "july", rate, label: flash ? "Flash 1–7/7" : "31 ngày vàng" };
+    }
+    return { type: "normal", rate: findNormalRate(custType, g), label: "Tháng thường" };
+  };
+
+  // Mô phỏng nhiều lần nạp — cộng dồn lũy tiến cho các GD trong 13–27/7; các ngày khác tính KM riêng theo chương trình tương ứng
+  const cdGd2Calc = (() => {
+    let Prun = cdP; // lũy kế khởi đầu = tổng đã nạp Bước 1 (GĐ1 cho Nhóm 2 / GD đã nạp cho Nhóm 1)
+    let cumPrev = cdBaseRecv; // KM đã nhận trên nền Bước 1
+    let gd2Sum = 0;
+    const order = cdGd2.map((r, idx) => ({ month: r.month || 7, day: r.day, idx, g: parseDigits(r.amt) })).filter((r) => r.g != null);
+    order.sort((a, b) => a.month * 100 + a.day - (b.month * 100 + b.day));
+    const rows = order.map((dep) => {
+      const g = dep.g;
+      const prog = depProgram(dep.month, dep.day, g);
+      let eligible = false,
+        tong = 0,
+        chenh = 0,
+        cumTotal = null,
+        rateNow = null,
+        L = null,
+        note = null,
+        recvNow = 0;
+      if (prog.type === "congdon") {
+        const tg = findTier(tiers, g);
+        recvNow = tg ? bonusMoney(g, tg.base) : 0;
+        tong = recvNow;
+        gd2Sum += g;
+        if (cdN2) {
+          Prun += g; // Nhóm 2: mọi GD trong cửa sổ cộng dồn đều vào lũy kế
+          const gateMet = cdP > 0 && gd2Sum >= cdGate;
+          if (gateMet) {
+            const tl = findTier(tiers, Prun);
+            rateNow = cdBonusRate(tl);
+            L = Prun;
+            cumTotal = rateNow != null ? bonusMoney(Prun, rateNow) : null;
+            tong = cumTotal != null ? Math.max(recvNow, cumTotal - cumPrev) : recvNow;
+            chenh = tong - recvNow;
+            if (cumTotal != null) cumPrev = cumTotal;
+            eligible = true;
+          } else {
+            note = !(cdP > 0) ? "chưa có GĐ1" : "chưa đạt 30%";
+            cumPrev += recvNow;
+          }
+        } else {
+          eligible = g >= cdThreshold;
+          if (eligible) {
+            Prun += g;
+            const tl = findTier(tiers, Prun);
+            rateNow = cdBonusRate(tl);
+            L = Prun;
+            cumTotal = rateNow != null ? bonusMoney(Prun, rateNow) : null;
+            tong = cumTotal != null ? Math.max(recvNow, cumTotal - cumPrev) : recvNow;
+            chenh = tong - recvNow;
+            if (cumTotal != null) cumPrev = cumTotal;
+          } else {
+            note = "< " + shortAmt(cdThreshold) + "/GD";
+          }
+        }
+      } else {
+        // Ngoài cửa sổ cộng dồn: KM đứng riêng theo chương trình của ngày (không cộng dồn)
+        recvNow = prog.rate != null ? bonusMoney(g, prog.rate) : 0;
+        tong = recvNow;
+        rateNow = prog.rate;
+      }
+      const pct = g ? (tong / preVat(g)) * 100 : null;
+      return { ...dep, prog, recvNow, eligible, tong, chenh, cumTotal, rateNow, L, note, pct };
+    });
+    const hasBase = cdP > 0; // có nền GĐ1 (Nhóm 2) / GD đã nạp ở Bước 1 (Nhóm 1)
+    const baseNap = hasBase ? cdP : 0;
+    const baseRecv = hasBase ? cdBaseRecv : 0;
+    const totRecv = baseRecv + rows.reduce((s, r) => s + r.recvNow, 0);
+    const totChenh = rows.reduce((s, r) => s + r.chenh, 0);
+    const totTong = baseRecv + rows.reduce((s, r) => s + r.tong, 0);
+    const totNap = baseNap + rows.reduce((s, r) => s + (r.g || 0), 0);
+    return { rows, hasBase, baseNap, baseRecv, totRecv, totChenh, totTong, totNap };
+  })();
+
+  // Header dạng accordion cho các mục 3–4–5 (luôn hiện tên, nút +/− mở/ẩn nội dung)
+  const accHeader = (n, title) => (
+    <button
+      onClick={() => setSecVis((v) => ({ ...v, [n]: !v[n] }))}
+      className="w-full flex items-center gap-3 bg-gradient-to-r from-amber-100 via-amber-50 to-transparent rounded-xl px-3 py-2 border-l-4 border-red-600 text-left hover:from-amber-200 transition"
+    >
+      <span className="w-8 h-8 rounded-lg bg-red-700 text-white font-extrabold flex items-center justify-center text-base shrink-0">{n}</span>
+      <h2 className="text-base sm:text-xl font-bold text-slate-900 flex-1">{title}</h2>
+      <span className={`w-8 h-8 rounded-full border-2 flex items-center justify-center shrink-0 transition ${secVis[n] ? "border-red-400 text-red-600 bg-red-50" : "border-slate-300 text-slate-400"}`}>
+        {secVis[n] ? <Minus size={18} /> : <Plus size={18} />}
+      </span>
+    </button>
+  );
+
+  const cdRow = (key, label, fn, cls = "text-slate-700", rowCls = "") => {
+    if (cdHidden[key]) return null;
+    return (
+      <tr className={`border-t border-slate-100 ${rowCls}`}>
+        <td className="px-4 py-2.5 text-slate-600">{label}</td>
+        {[0, 1, 2].map((i) => (
+          <td key={i} className={`px-3 py-2.5 text-center ${cls}`}>
+            {fn(cdScenarios[i])}
+          </td>
+        ))}
+      </tr>
+    );
+  };
+
+  // Danh sách tiêu chí Bước 2 (dùng cho panel tùy chỉnh ẩn/hiện)
+  const cdCriteriaList = [
+    { key: "r1pct", label: "% ưu đãi riêng GD (31 ngày vàng)" },
+    { key: "recvNow", label: "Tiền ưu đãi riêng GD (nhận ngay)" },
+    { key: "elig", label: "Đủ ĐK cộng dồn?" },
+    { key: "L", label: "Lũy kế mới (đã nạp Bước 1+2 + nạp thêm)" },
+    { key: "r2", label: "% mốc ưu đãi cộng dồn mới" },
+    { key: "newTotal", label: "Ưu đãi theo mốc mới (tổng lũy kế)" },
+    { key: "baseRecv", label: cdN2 ? "− KM cơ sở đã nhận" : "− Đã nhận trên lũy kế" },
+    { key: "extra", label: "→ Ưu đãi CỘNG DỒN cộng thêm" },
+    { key: "total", label: "TỔNG ưu đãi NHẬN" },
+    { key: "pct", label: "% hoàn / tiền nạp thêm" },
+    ...(cdN2 ? [{ key: "finalRate", label: "Tỷ lệ KM thực tế cuối cùng (gồm Early Bird)" }] : []),
+  ];
+  const toggleCdRow = (k) => setCdHidden((h) => ({ ...h, [k]: !h[k] }));
+  const showAllCd = () => setCdHidden({});
+
+  // Nền template cho hiển thị Bảng 1 (chỉ có khi mở file HTML đã đóng gói)
+  const tplBg = typeof window !== "undefined" && window.__TEMPLATES__ ? window.__TEMPLATES__[custType] : null;
+
+  // Tự co Bảng 1 để khít vùng nội dung của banner (khớp với ảnh tải về)
+  useEffect(() => {
+    if (!tplBg) {
+      setDetailScale(1);
+      return;
+    }
+    const compute = () => {
+      const band = bandRef.current,
+        cap = capRef.current;
+      if (!band || !cap) return;
+      const bw = band.clientWidth,
+        bh = band.clientHeight;
+      const cw = cap.scrollWidth,
+        ch = cap.scrollHeight;
+      if (bw && bh && cw && ch) setDetailScale(Math.min(bw / cw, bh / ch));
+    };
+    compute();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(compute) : null;
+    if (ro) {
+      if (bandRef.current) ro.observe(bandRef.current);
+      if (capRef.current) ro.observe(capRef.current);
+    }
+    window.addEventListener("resize", compute);
+    const t = setTimeout(compute, 60);
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener("resize", compute);
+      clearTimeout(t);
+    };
+  }, [tplBg, custType]);
+
+  // Tự co cỡ chữ "Liên hệ ngay" (SĐT dòng trên, tên dòng dưới) cho vừa ô
+  useEffect(() => {
+    if (!tplBg) return;
+    const fit = () => {
+      const box = contactRef.current;
+      if (!box || !box.clientWidth || !box.clientHeight) return;
+      const pl = phoneLineRef.current;
+      const nl = nameLineRef.current;
+      const nLines = (pl ? 1 : 0) + (nl ? 1 : 0) || 1;
+      const availW = box.clientWidth * 0.9;
+      const availH = box.clientHeight * 0.94;
+      let fs = Math.floor(availH / (nLines * 1.2)); // giới hạn theo chiều cao ô
+      fs = Math.min(fs, Math.round(box.clientWidth * 0.26)); // trần theo bề rộng
+      fs = Math.max(9, fs);
+      const apply = (v) => {
+        if (pl) pl.style.fontSize = v + "px";
+        if (nl) nl.style.fontSize = Math.max(8, Math.round(v * 0.82)) + "px";
+      };
+      apply(fs);
+      const widest = () => Math.max(pl ? pl.scrollWidth : 0, nl ? nl.scrollWidth : 0);
+      let g = 0;
+      while (widest() > availW && fs > 9 && g < 120) {
+        fs -= 1;
+        apply(fs);
+        g++;
+      }
+    };
+    fit();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
+    if (ro && contactRef.current) ro.observe(contactRef.current);
+    window.addEventListener("resize", fit);
+    const t = setTimeout(fit, 90);
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener("resize", fit);
+      clearTimeout(t);
+    };
+  }, [tplBg, custType, phone, contactName]);
+
+  return (
+    <div className="min-h-screen w-full bg-slate-50 text-slate-800 p-4 sm:p-6" style={{ fontFamily: "'Inter', system-ui, sans-serif" }}>
+      <div className="max-w-5xl mx-auto">
+        {/* Header */}
+        <header className="mb-5">
+          <div className="flex items-center gap-2 text-emerald-600 font-semibold text-sm uppercase tracking-wider">
+            <Sparkles size={16} /> Công cụ tư vấn khuyến mãi
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 mt-1">Chương trình lớn Tháng 7/2026</h1>
+          <p className="text-slate-500 text-sm mt-1">Chọn đối tượng, ngân hàng và ngày nạp — bảng kết quả tự động cập nhật.</p>
+        </header>
+
+        {/* Inputs */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-5">
+          {/* Đối tượng */}
+          <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wide">Đối tượng khách hàng</label>
+            <div className="grid grid-cols-2 gap-2 mt-3">
+              <button
+                onClick={() => setCustType("individual")}
+                className={`flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-medium transition ${
+                  custType === "individual" ? "bg-emerald-600 text-white shadow" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }`}
+              >
+                <User size={16} /> Cá nhân
+              </button>
+              <button
+                onClick={() => setCustType("enterprise")}
+                className={`flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-medium transition ${
+                  custType === "enterprise" ? "bg-emerald-600 text-white shadow" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }`}
+              >
+                <Building2 size={16} /> Doanh nghiệp
+              </button>
+            </div>
+          </div>
+
+          {/* Ngân hàng */}
+          <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wide flex items-center gap-1">
+              <Landmark size={13} /> Chọn ngân hàng trả góp
+            </label>
+            <select
+              value={bankName}
+              onChange={(e) => setBankName(e.target.value)}
+              className="w-full mt-3 py-3 px-3 rounded-xl bg-slate-100 text-sm font-medium text-slate-700 border border-transparent focus:border-emerald-500 focus:bg-white outline-none"
+            >
+              {BANKS.map((b) => (
+                <option key={b.name} value={b.name}>
+                  {b.name}{b.restricted ? " (*) — hạn chế tư vấn" : ""}
+                </option>
+              ))}
+            </select>
+            {bank?.restricted && (
+              <div className="mt-2 flex items-start gap-1.5 text-xs text-red-600 bg-red-50 rounded-lg px-2.5 py-2">
+                <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                <span>Ngân hàng <b>hạn chế tư vấn</b>. Ưu tiên giới thiệu ngân hàng khác cho khách.</span>
+              </div>
+            )}
+          </div>
+
+          {/* Ngày nạp */}
+          <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 relative">
+            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wide flex items-center gap-1">
+              <CalendarDays size={13} /> Ngày nạp (năm 2026)
+            </label>
+            <button
+              onClick={() => {
+                setTopCalMonth(curMonth);
+                setCalOpen((o) => !o);
+              }}
+              className="w-full mt-3 py-3 px-3 rounded-xl bg-slate-100 text-sm font-medium text-slate-700 border border-transparent hover:bg-slate-200 focus:border-emerald-500 focus:bg-white outline-none flex items-center justify-between"
+            >
+              <span className="flex items-center gap-2">
+                <CalendarDays size={15} className="text-slate-400" />
+                Ngày {day}/{curMonth}/2026
+                <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${isSieuBao ? "bg-amber-100 text-red-700" : isFlash ? "bg-red-100 text-red-600" : curMonth === 7 ? "bg-emerald-50 text-emerald-600" : "bg-slate-100 text-slate-500"}`}>
+                  {depProgLabel(curMonth, day)}
+                </span>
+              </span>
+              <ChevronDown size={16} className={`text-slate-400 transition-transform ${calOpen ? "rotate-180" : ""}`} />
+            </button>
+
+            {calOpen && (
+              <>
+                {/* lớp nền để bấm ra ngoài là đóng */}
+                <div className="fixed inset-0 z-10" onClick={() => setCalOpen(false)} />
+                <div className="absolute left-4 right-4 z-20 mt-2 bg-white rounded-xl shadow-lg border border-slate-200 p-3">
+                  <div className="flex items-center justify-between mb-2">
+                    <button onClick={() => setTopCalMonth((m) => Math.max(1, m - 1))} className="w-6 h-6 rounded-lg hover:bg-slate-100 text-slate-500 font-bold leading-none">‹</button>
+                    <span className="text-xs font-bold text-slate-700">Tháng {topCalMonth}/2026</span>
+                    <button onClick={() => setTopCalMonth((m) => Math.min(12, m + 1))} className="w-6 h-6 rounded-lg hover:bg-slate-100 text-slate-500 font-bold leading-none">›</button>
+                  </div>
+                  <div className="grid grid-cols-7 gap-1 text-center">
+                    {["CN", "T2", "T3", "T4", "T5", "T6", "T7"].map((d) => (
+                      <div key={d} className="text-[10px] font-semibold text-slate-400">{d}</div>
+                    ))}
+                    {topCalCells.map((d, i) => {
+                      if (d === null) return <div key={`e${i}`} />;
+                      const isCd = topCalMonth === 7 && d >= 13 && d <= 27;
+                      const flashDay = topCalMonth === 7 && d <= 7;
+                      const selected = topCalMonth === curMonth && d === day;
+                      return (
+                        <button
+                          key={d}
+                          onClick={() => {
+                            setDay(d);
+                            setCurMonth(topCalMonth);
+                            setCalOpen(false);
+                          }}
+                          className={`aspect-square text-xs rounded-lg font-medium transition ${
+                            selected
+                              ? "bg-emerald-600 text-white shadow"
+                              : isCd
+                              ? "bg-amber-100 text-red-700 font-bold hover:bg-amber-200 ring-1 ring-amber-300"
+                              : flashDay
+                              ? "bg-red-50 text-red-600 hover:bg-red-100"
+                              : "text-slate-600 hover:bg-slate-100"
+                          }`}
+                        >
+                          {d}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-slate-400 leading-relaxed">
+                    <span className="inline-block w-2.5 h-2.5 rounded bg-amber-200 ring-1 ring-amber-300 align-middle mr-1" /> 13–27/7: Siêu bão cộng dồn · <span className="inline-block w-2.5 h-2.5 rounded bg-red-50 border border-red-200 align-middle mr-1" />1–7/7: Flash · ngày khác T7: 31 ngày vàng · từ T8: tháng thường.
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Thông tin "Liên hệ ngay" — hiển thị màu vàng gold trên banner Bảng 1 (SĐT dòng trên, tên dòng dưới) */}
+        <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 mb-5 flex flex-col gap-3">
+          <div className="flex items-center gap-2">
+            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wide shrink-0">Liên hệ ngay</label>
+            <span className="text-xs text-slate-400">Hiển thị màu vàng gold trong ô "Liên hệ ngay" trên banner Bảng khuyến mãi chi tiết</span>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <input
+              type="text"
+              inputMode="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="Số điện thoại (VD: 0966 835 825)"
+              className="flex-1 py-2.5 px-3 rounded-xl bg-slate-100 text-sm font-semibold text-slate-800 border border-transparent focus:border-emerald-500 focus:bg-white outline-none"
+            />
+            <input
+              type="text"
+              value={contactName}
+              onChange={(e) => setContactName(e.target.value)}
+              placeholder="Tên tư vấn viên (VD: Đỗ Quang Trung)"
+              className="flex-1 py-2.5 px-3 rounded-xl bg-slate-100 text-sm font-semibold text-slate-800 border border-transparent focus:border-emerald-500 focus:bg-white outline-none"
+            />
+          </div>
+        </div>
+
+        {/* Trạng thái chương trình */}
+        <div className={`rounded-2xl px-4 py-3 mb-4 flex items-center gap-3 ${isFlash ? "bg-red-600 text-white" : isSieuBao ? "bg-red-700 text-white" : "bg-amber-400 text-amber-950"}`}>
+          {isFlash ? <Zap size={20} className="shrink-0" /> : isSieuBao ? <Sparkles size={20} className="shrink-0" /> : <Clock size={20} className="shrink-0" />}
+          <div className="text-sm">
+            {isFlash ? (
+              <>
+                <b>FLASH SALE — Nạp sớm deal hời (1/7–7/7)</b> đang áp dụng. Cộng thêm <b>+4%</b> cho mức nạp đủ điều kiện
+                {custType === "individual" ? " (cá nhân ≥ 5 triệu)" : " (doanh nghiệp ≥ 10 triệu)"}. HSD ưu đãi nạp sớm: 90 ngày.
+              </>
+            ) : isSieuBao ? (
+              <>
+                <b>SIÊU BÃO KM CỘNG DỒN (13/7–27/7)</b> đang áp dụng. Bảng dưới hiển thị <b>tổng mức cộng dồn = 31 ngày vàng +10%</b> cho GD đủ điều kiện
+                {custType === "individual" ? " (≥ 3 triệu)" : " (≥ 10 triệu)"}. HSD phần cộng dồn: 90 ngày.
+              </>
+            ) : curMonth === 7 ? (
+              <>
+                Đang áp dụng <b>"31 Ngày Vàng" (1/7–31/7)</b>. Ngày {day}/7 ngoài tuần Flash sale (1/7–7/7) nên không có +4%.
+              </>
+            ) : (
+              <>
+                Ngày nạp <b>{day}/{curMonth}/2026</b> nằm ngoài chương trình tháng 7 — áp dụng <b>mức KM tháng thường</b>.
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Thanh ẩn/hiện các mục */}
+        <div className="mt-6 bg-white rounded-2xl shadow-sm border border-slate-100 p-3">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide inline-flex items-center gap-1.5 mr-1">
+              <SlidersHorizontal size={14} /> Hiển thị mục:
+            </span>
+            {[
+              [1, "1 · Công cụ CỘNG DỒN"],
+              [2, "2 · Bảng KM chi tiết"],
+            ].map(([n, lbl]) => (
+              <button
+                key={n}
+                onClick={() => setSecVis((v) => ({ ...v, [n]: !v[n] }))}
+                className={`text-xs font-semibold rounded-full px-3 py-1.5 border transition ${secVis[n] ? "bg-red-600 text-white border-red-600" : "bg-white text-slate-500 border-slate-200 hover:border-slate-300"}`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Công cụ tính ưu đãi CỘNG DỒN — Giai đoạn 2 */}
+        <div id="sec-congdon" className={`mt-8${secVis[1] ? "" : " hidden"}`}>
+          <div className="flex items-center gap-3 mb-3 bg-gradient-to-r from-amber-100 to-transparent border-l-4 border-red-600 rounded-r-lg py-2 pl-2 pr-3">
+            <span className="w-8 h-8 rounded-lg bg-red-700 text-white font-extrabold flex items-center justify-center text-base shrink-0">1</span>
+            <h2 className="text-lg sm:text-xl font-bold text-slate-900">Công cụ tính ưu đãi CỘNG DỒN — Siêu bão KM (13.7 – 27.7) · {custType === "individual" ? "KH cá nhân" : "KH doanh nghiệp"}</h2>
+          </div>
+
+          {/* Chọn nhóm khách hàng */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+            <button
+              onClick={() => setCdGroup("n1")}
+              className={`text-left rounded-xl border-2 p-3 transition ${cdGroup === "n1" ? "border-red-600 bg-red-50 shadow-sm" : "border-slate-200 bg-white hover:border-slate-300"}`}
+            >
+              <div className="flex items-center gap-2">
+                <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${cdGroup === "n1" ? "border-red-600" : "border-slate-300"}`}>
+                  {cdGroup === "n1" && <span className="w-2.5 h-2.5 rounded-full bg-red-600" />}
+                </span>
+                <span className="font-bold text-slate-900">Nhóm 1 — Chưa nạp 1.7–12.7</span>
+              </div>
+              <div className="text-xs text-slate-500 mt-1.5 pl-7 leading-relaxed">
+                ĐK: mỗi GD <b>≥ {shortAmt(cdThreshold)}</b>. Cộng dồn các GD đủ ĐK từ 13.7–27.7. <b className="text-slate-400">Không có Early Bird.</b>
+              </div>
+            </button>
+            <button
+              onClick={() => setCdGroup("n2")}
+              className={`text-left rounded-xl border-2 p-3 transition ${cdGroup === "n2" ? "border-red-600 bg-red-50 shadow-sm" : "border-slate-200 bg-white hover:border-slate-300"}`}
+            >
+              <div className="flex items-center gap-2">
+                <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${cdGroup === "n2" ? "border-red-600" : "border-slate-300"}`}>
+                  {cdGroup === "n2" && <span className="w-2.5 h-2.5 rounded-full bg-red-600" />}
+                </span>
+                <span className="font-bold text-slate-900">Nhóm 2 — Đã nạp 1.7–12.7</span>
+              </div>
+              <div className="text-xs text-slate-500 mt-1.5 pl-7 leading-relaxed">
+                ĐK: tổng nạp thêm <b>≥ 30% tổng đã nạp</b>. Cộng dồn toàn bộ 1.7–27.7. <b className="text-emerald-600">Giữ nguyên Early Bird.</b>
+              </div>
+            </button>
+          </div>
+
+          <div className="bg-red-50 border border-red-100 rounded-xl p-3 text-xs text-slate-600 mb-4 leading-relaxed">
+            {cdN2 ? (
+              <>
+                <b className="text-red-700">Cơ chế (Nhóm 2):</b> Gộp <b>toàn bộ giao dịch 1.7–12.7</b> với phần nạp thêm 13.7–27.7 (điều kiện duy nhất: <b>tổng nạp thêm ≥ 30% tổng đã nạp</b> — không yêu cầu giá trị tối thiểu mỗi GD) để xác định mốc lũy kế. Mốc cộng dồn = mức KM theo bậc lũy kế (bậc có Siêu bão được <b>+10%</b>). KH nhận thêm phần chênh lệch so với KM cơ sở đã nhận — <b>không trừ phần Early Bird (nạp sớm)</b>.
+              </>
+            ) : (
+              <>
+                <b className="text-red-700">Cơ chế (Nhóm 1):</b> Cộng gộp các giao dịch <b>≥ {shortAmt(cdThreshold)} từ 13.7–27.7</b> để xác định mốc lũy kế. Mốc cộng dồn = mức KM theo bậc lũy kế (bậc có Siêu bão được <b>+10%</b>), áp trên tổng lũy kế. KH nhận thêm phần chênh lệch so với số đã nhận.
+              </>
+            )}
+            <span className="text-slate-400"> (Mốc tra theo giá GỒM VAT; tiền ưu đãi tính trên giá CHƯA VAT.)</span>
+          </div>
+
+          {/* BƯỚC 1 */}
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden mb-4">
+            <div className="px-4 py-2.5 bg-slate-800 text-white text-sm font-bold">
+              {cdN2 ? "BƯỚC 1 — Giao dịch KH đã nạp (1.7 – 12.7)" : "BƯỚC 1 — Giao dịch đã nạp 13.7 – 27.7 (nếu đã có)"}
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wide">
+                    <th className="text-left font-semibold px-4 py-2.5 min-w-[160px]">Giá trị nạp (gồm VAT)</th>
+                    {cdN2 && <th className="text-center font-semibold px-3 py-2.5">Nạp sớm 1–7/7 (+4%)</th>}
+                    <th className="text-center font-semibold px-3 py-2.5">{cdN2 ? "Mức KM" : "Đủ ĐK cộng dồn?"}</th>
+                    <th className="text-center font-semibold px-3 py-2.5">Tiền KM nhận ngay</th>
+                    <th className="px-2"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cdRows.map((r, i) => {
+                    const p = cdParsed[i];
+                    return (
+                      <tr key={i} className={`border-t border-slate-100 ${i % 2 ? "bg-slate-50/40" : ""}`}>
+                        <td className="px-4 py-2.5">
+                          <div className="relative">
+                            <input type="text" inputMode="numeric" value={r.amt} onChange={(e) => setCdAmt(i, e.target.value)} placeholder="VD: 5.400.000" className="w-full py-2 pl-3 pr-6 rounded-lg bg-slate-100 text-sm font-semibold text-slate-800 border border-transparent focus:border-red-500 focus:bg-white outline-none" />
+                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs">đ</span>
+                          </div>
+                        </td>
+                        {cdN2 && (
+                          <td className="px-3 py-2.5 text-center">
+                            <input type="checkbox" checked={r.early} onChange={(e) => setCdEarly(i, e.target.checked)} className="w-4 h-4 accent-red-600 cursor-pointer" />
+                          </td>
+                        )}
+                        <td className="px-3 py-2.5 text-center font-bold">
+                          {p.g == null ? (
+                            <span className="text-slate-300 font-normal">—</span>
+                          ) : cdN2 ? (
+                            <span className="text-slate-700">
+                              {p.t ? fmtPct(p.t.base) : "—"}
+                              {r.early && p.t ? <span className="text-amber-600"> +4%</span> : ""}
+                            </span>
+                          ) : p.elig1 ? (
+                            <span className="text-emerald-700">Đủ ✓</span>
+                          ) : (
+                            <span className="text-slate-400 font-normal">Chưa (&lt; {shortAmt(cdThreshold)})</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-center font-bold text-emerald-700">{p.baseB || p.flashB ? fmtVnd((p.baseB || 0) + (p.flashB || 0)) + "đ" : <span className="text-slate-300 font-normal">—</span>}</td>
+                        <td className="px-2 py-2.5 text-center">
+                          {cdRows.length > 1 && (
+                            <button onClick={() => removeCdRow(i)} className="text-slate-300 hover:text-red-500">
+                              <X size={15} />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-slate-200 bg-amber-50 font-bold text-slate-800">
+                    <td className="px-4 py-2.5" colSpan={cdN2 ? 2 : 1}>
+                      {cdN2 ? "Tổng đã nạp 1.7–12.7 (gồm VAT):" : "Tổng lũy kế đủ ĐK (gồm VAT):"} <span className="text-red-700">{fmtVnd(cdP)}đ</span>
+                    </td>
+                    <td className="px-3 py-2.5 text-right text-slate-400 text-xs font-normal">{cdN2 ? "KM cơ sở đã nhận →" : "Đã nhận trên lũy kế →"}</td>
+                    <td className="px-3 py-2.5 text-center text-emerald-700">{fmtVnd(cdBaseRecv)}đ</td>
+                    <td></td>
+                  </tr>
+                  {cdN2 && (
+                    <tr className="border-t border-amber-100 bg-amber-50/60 text-xs text-slate-600">
+                      <td className="px-4 py-2" colSpan={2}>
+                        ĐK cộng dồn: nạp thêm ≥ 30% tổng đã nạp = <b className="text-red-700">{fmtVnd(cdGate)}đ</b>
+                      </td>
+                      <td className="px-3 py-2 text-right text-slate-400 font-normal">Early Bird (giữ nguyên) →</td>
+                      <td className="px-3 py-2 text-center text-amber-600 font-bold">{cdFlash ? fmtVnd(cdFlash) + "đ" : "—"}</td>
+                      <td></td>
+                    </tr>
+                  )}
+                </tfoot>
+              </table>
+            </div>
+            <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between">
+              <button onClick={addCdRow} disabled={cdRows.length >= 15} className="inline-flex items-center gap-1.5 text-sm font-semibold text-red-700 hover:text-red-800 disabled:text-slate-300 disabled:cursor-not-allowed">
+                <Plus size={16} /> Thêm giao dịch
+              </button>
+              <span className="text-xs text-slate-400">{cdRows.length}/15</span>
+            </div>
+          </div>
+
+          {/* BƯỚC 2 — Nhập các lần nạp thực tế GĐ2 & xem cộng bù */}
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden mt-4">
+            <div className="px-4 py-2.5 bg-slate-800 text-white text-sm font-bold">BƯỚC 2 — Nhập nhiều lần nạp thực tế GĐ2 (13–27/7) · xem cộng bù từng lần</div>
+            <div className="p-3">
+              {/* Ô nhập */}
+              <div className="space-y-2 mb-3">
+                {cdGd2.map((r, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <div className="relative shrink-0 flex items-center gap-1">
+                      <span className="text-xs text-slate-500">Ngày</span>
+                      <button
+                        onClick={() => {
+                          setCalMonth(r.month || 7);
+                          setCdCalOpen(cdCalOpen === i ? null : i);
+                        }}
+                        className="inline-flex items-center gap-1 border border-slate-200 rounded-lg pl-2 pr-1.5 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus:border-red-400"
+                      >
+                        <CalendarDays size={13} className="text-slate-400" />
+                        {r.day}/{r.month || 7}
+                        <ChevronDown size={13} className={`text-slate-400 transition-transform ${cdCalOpen === i ? "rotate-180" : ""}`} />
+                      </button>
+                      {cdCalOpen === i && (
+                        <>
+                          <div className="fixed inset-0 z-10" onClick={() => setCdCalOpen(null)} />
+                          <div className="absolute left-0 top-full z-20 mt-1 bg-white rounded-xl shadow-lg border border-slate-200 p-3 w-64">
+                            <div className="flex items-center justify-between mb-2">
+                              <button onClick={() => setCalMonth((m) => Math.max(1, m - 1))} className="w-6 h-6 rounded-lg hover:bg-slate-100 text-slate-500 font-bold leading-none">‹</button>
+                              <span className="text-xs font-bold text-slate-700">Tháng {calMonth}/2026</span>
+                              <button onClick={() => setCalMonth((m) => Math.min(12, m + 1))} className="w-6 h-6 rounded-lg hover:bg-slate-100 text-slate-500 font-bold leading-none">›</button>
+                            </div>
+                            <div className="grid grid-cols-7 gap-1 text-center">
+                              {["CN", "T2", "T3", "T4", "T5", "T6", "T7"].map((d) => (
+                                <div key={d} className="text-[10px] font-semibold text-slate-400">{d}</div>
+                              ))}
+                              {calMonCells.map((d, ci) => {
+                                if (d === null) return <div key={`e${ci}`} />;
+                                const isCd = calMonth === 7 && d >= 13 && d <= 27;
+                                const isFlashD = calMonth === 7 && d >= 1 && d <= 7;
+                                const selected = calMonth === (r.month || 7) && d === r.day;
+                                return (
+                                  <button
+                                    key={d}
+                                    onClick={() => {
+                                      setGd2Date(i, calMonth, d);
+                                      setCdCalOpen(null);
+                                    }}
+                                    className={`aspect-square text-xs rounded-lg font-medium transition ${
+                                      selected
+                                        ? "bg-red-600 text-white shadow"
+                                        : isCd
+                                        ? "bg-amber-100 text-red-700 font-bold hover:bg-amber-200 ring-1 ring-amber-300"
+                                        : isFlashD
+                                        ? "bg-red-50 text-red-500 hover:bg-red-100"
+                                        : "text-slate-600 hover:bg-slate-100"
+                                    }`}
+                                  >
+                                    {d}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <div className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-slate-400 leading-relaxed">
+                              <span className="inline-block w-2.5 h-2.5 rounded bg-amber-200 ring-1 ring-amber-300 align-middle mr-1" />
+                              <b>13–27/7</b>: Siêu bão cộng dồn. Ngày khác trong T7 = 31 ngày vàng (1–7/7 có Flash); từ T8 = tháng thường.
+                            </div>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                    <div className="relative flex-1 min-w-0 max-w-[220px]">
+                      <input
+                        value={r.amt}
+                        onChange={(e) => setGd2Amt(i, e.target.value)}
+                        placeholder="Số tiền (gồm VAT)"
+                        className="w-full border border-slate-200 rounded-lg pl-3 pr-7 py-1.5 text-sm text-right focus:outline-none focus:border-red-400"
+                      />
+                      <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none">đ</span>
+                    </div>
+                    {cdGd2.length > 1 && (
+                      <button onClick={() => removeGd2(i)} className="shrink-0 text-slate-400 hover:text-red-600 p-1">
+                        <X size={16} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+                <button onClick={addGd2} disabled={cdGd2.length >= 12} className="inline-flex items-center gap-1.5 text-sm font-semibold text-red-700 hover:text-red-800 disabled:text-slate-300 disabled:cursor-not-allowed">
+                  <Plus size={15} /> Thêm lần nạp
+                </button>
+              </div>
+
+              {/* Kết quả lũy tiến (sắp xếp theo ngày) */}
+              {cdGd2Calc.rows.length > 0 && (
+                <div className="overflow-x-auto rounded-xl border border-slate-100">
+                  <table className="w-full text-xs sm:text-sm border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 text-slate-500 text-[11px] uppercase tracking-wide">
+                        <th className="text-center font-semibold px-2 py-2">Ngày</th>
+                        <th className="text-right font-semibold px-3 py-2">Giá trị nạp</th>
+                        <th className="text-center font-semibold px-2 py-2">Đủ ĐK</th>
+                        <th className="text-right font-semibold px-3 py-2">KM nhận ngay</th>
+                        <th className="text-right font-semibold px-3 py-2">Lũy kế</th>
+                        <th className="text-center font-semibold px-2 py-2">Mốc CD</th>
+                        <th className="text-right font-semibold px-3 py-2">Tổng CD đạt</th>
+                        <th className="text-right font-semibold px-3 py-2 bg-amber-50 text-red-700">Cộng bù thêm</th>
+                        <th className="text-right font-semibold px-3 py-2 bg-emerald-50 text-emerald-700">Tổng thực nhận</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {cdGd2Calc.hasBase && (
+                        <tr className="border-t border-slate-100 bg-amber-50/40">
+                          <td className="px-2 py-2 text-center font-semibold text-amber-700">{cdN2 ? "GĐ1" : "B1"}</td>
+                          <td className="px-3 py-2 text-right font-medium text-slate-800 whitespace-nowrap">{fmtVnd(cdGd2Calc.baseNap)}đ</td>
+                          <td className="px-2 py-2 text-center"><span className="text-amber-700 text-[11px] font-medium">Đã nạp</span></td>
+                          <td className="px-3 py-2 text-right text-slate-600 whitespace-nowrap">{fmtVnd(cdGd2Calc.baseRecv)}đ</td>
+                          <td className="px-3 py-2 text-right text-slate-500 whitespace-nowrap">{fmtVnd(cdGd2Calc.baseNap)}đ</td>
+                          <td className="px-2 py-2 text-center text-slate-300">—</td>
+                          <td className="px-3 py-2 text-right text-slate-300">—</td>
+                          <td className="px-3 py-2 text-right text-slate-300 bg-amber-50">—</td>
+                          <td className="px-3 py-2 text-right bg-emerald-50 whitespace-nowrap">
+                            <div className="font-semibold text-emerald-700">{fmtVnd(cdGd2Calc.baseRecv)}đ</div>
+                            <div className="text-[10px] font-normal text-slate-400 mt-0.5">HSD tiền KM: 180 ngày</div>
+                          </td>
+                        </tr>
+                      )}
+                      {cdGd2Calc.rows.map((r, i) => (
+                        <tr key={i} className="border-t border-slate-100">
+                          <td className="px-2 py-2 text-center font-semibold text-slate-700">{r.day}/{r.month || 7}</td>
+                          <td className="px-3 py-2 text-right font-medium text-slate-800 whitespace-nowrap">{fmtVnd(r.g)}đ</td>
+                          <td className="px-2 py-2 text-center">
+                            {r.prog.type === "congdon" ? (
+                              r.eligible ? (
+                                <span className="text-emerald-700 font-semibold">Đủ ✓</span>
+                              ) : (
+                                <span className="text-slate-400">{r.note || "Chưa"}</span>
+                              )
+                            ) : (
+                              <span className="text-slate-500 text-[11px] font-medium">{r.prog.label}</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-right text-slate-600 whitespace-nowrap">{fmtVnd(r.recvNow)}đ</td>
+                          <td className="px-3 py-2 text-right text-slate-500 whitespace-nowrap">{r.L != null ? fmtVnd(r.L) + "đ" : "—"}</td>
+                          <td className="px-2 py-2 text-center font-bold text-red-700">{r.prog.type === "congdon" && r.rateNow != null ? fmtPct(r.rateNow) : "—"}</td>
+                          <td className="px-3 py-2 text-right text-slate-600 whitespace-nowrap">{r.cumTotal != null ? fmtVnd(r.cumTotal) + "đ" : "—"}</td>
+                          <td className="px-3 py-2 text-right font-extrabold text-red-600 bg-amber-50 whitespace-nowrap">{r.chenh ? "+" + fmtVnd(r.chenh) + "đ" : "—"}</td>
+                          <td className="px-3 py-2 text-right bg-emerald-50 whitespace-nowrap">
+                            <div className="font-extrabold text-emerald-700">{fmtVnd(r.tong)}đ</div>
+                            <div className="text-[10px] font-normal text-slate-400 mt-0.5">{hsdText(r.month || 7, r.day)}</div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t-2 border-slate-200 bg-slate-50 font-bold text-slate-800">
+                        <td className="px-2 py-2.5 text-center">Tổng</td>
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap">{fmtVnd(cdGd2Calc.totNap)}đ</td>
+                        <td></td>
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap">{fmtVnd(cdGd2Calc.totRecv)}đ</td>
+                        <td colSpan={3}></td>
+                        <td className="px-3 py-2.5 text-right text-red-600 bg-amber-50 whitespace-nowrap">+{fmtVnd(cdGd2Calc.totChenh)}đ</td>
+                        <td className="px-3 py-2.5 text-right text-emerald-700 bg-emerald-100 text-base whitespace-nowrap">{fmtVnd(cdGd2Calc.totTong)}đ</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              )}
+              <p className="text-[11px] text-slate-400 mt-2 leading-relaxed">
+                Chỉ các lần nạp trong <b>13–27/7</b> mới cộng dồn lũy tiến (cột "Cộng bù thêm" = KM tăng thêm khi lũy kế đạt mốc mới). Ngày khác trong tháng 7 tính theo <b>31 ngày vàng</b> (1–7/7 có Flash), từ <b>tháng 8</b> tính theo <b>tháng thường</b> — các GD này đứng riêng, không cộng dồn. Dòng <b>{cdN2 ? "GĐ1" : "B1"}</b> là nền đã nạp trước (gồm cả tiền nạp & KM đã nhận); dòng <b>Tổng</b> đã cộng gộp cả nền này nên phản ánh đúng tổng tiền nạp và tổng KM lũy kế.
+                {cdN2 ? " (Nhóm 2: dùng nền lũy kế GĐ1 ở Bước 1, cộng dồn kích hoạt khi tổng nạp GĐ2 ≥ 30% tổng đã nạp.)" : " (Nhóm 1: mỗi lần nạp trong 13–27/7 cần ≥ " + shortAmt(cdThreshold) + " mới được cộng dồn.)"}
+              </p>
+            </div>
+          </div>
+
+          {/* BƯỚC 3 */}
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden mb-4">
+            <div className="px-4 py-2.5 bg-red-700 text-white text-sm font-bold flex items-center justify-between gap-2">
+              <span>BƯỚC 3 — So sánh 3 phương án nạp thêm (13.7 – 27.7)</span>
+              <button
+                onClick={() => setCdCustomize((v) => !v)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold bg-white/15 hover:bg-white/25 rounded-lg px-2.5 py-1.5 transition"
+              >
+                {cdCustomize ? <ChevronDown size={14} /> : <SlidersHorizontal size={14} />}
+                Tùy chỉnh hiển thị
+              </button>
+            </div>
+            {cdCustomize && (
+              <div className="px-4 py-3 bg-slate-50 border-b border-slate-100">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Bật/tắt tiêu chí</span>
+                  <button onClick={showAllCd} className="text-xs font-semibold text-red-700 hover:text-red-800">
+                    Hiện tất cả
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
+                  {cdCriteriaList.map((c) => (
+                    <label key={c.key} className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer select-none py-0.5">
+                      <input type="checkbox" checked={!cdHidden[c.key]} onChange={() => toggleCdRow(c.key)} className="w-4 h-4 accent-red-600 cursor-pointer shrink-0" />
+                      <span className={cdHidden[c.key] ? "text-slate-400 line-through" : ""}>{c.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wide">
+                    <th className="text-left font-semibold px-4 py-2.5 min-w-[230px]">Tiêu chí</th>
+                    {[0, 1, 2].map((i) => (
+                      <th key={i} className="text-center font-bold px-3 py-2.5 text-slate-600">
+                        Phương án {i + 1}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="border-t border-slate-100">
+                    <td className="px-4 py-2.5 font-semibold text-slate-700">Số tiền dự kiến nạp thêm (gồm VAT)</td>
+                    {[0, 1, 2].map((i) => (
+                      <td key={i} className="px-2 py-2.5">
+                        <div className="relative">
+                          <input type="text" inputMode="numeric" value={cdScn[i]} onChange={(e) => setScn(i, e.target.value)} placeholder="Nhập số" className="w-full py-2 pl-2.5 pr-5 rounded-lg bg-slate-100 text-sm font-bold text-center text-slate-800 border border-transparent focus:border-red-500 focus:bg-white outline-none" />
+                          <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 text-[10px]">đ</span>
+                        </div>
+                      </td>
+                    ))}
+                  </tr>
+                  {cdRow("r1pct", "% ưu đãi riêng GD (31 ngày vàng)", (sc) => (sc && sc.r1 != null ? fmtPct(sc.r1) : "—"))}
+                  {cdRow("recvNow", "Tiền ưu đãi riêng GD (nhận ngay)", (sc) => (sc ? fmtVnd(sc.recvNow) + "đ" : "—"), "text-emerald-700 font-semibold")}
+                  {cdRow(
+                    "elig",
+                    cdN2 ? "Đủ ĐK cộng dồn? (≥ 30% tổng đã nạp)" : `Đủ ĐK cộng dồn? (≥ ${shortAmt(cdThreshold)}/GD)`,
+                    (sc) =>
+                      sc ? (
+                        sc.eligible ? (
+                          <span className="text-emerald-700 font-semibold">Có ✓</span>
+                        ) : (
+                          <span className="text-slate-400">Không{sc.reason ? ` (${sc.reason})` : ""}</span>
+                        )
+                      ) : (
+                        "—"
+                      ),
+                  )}
+                  {cdRow("L", "Lũy kế mới (đã nạp Bước 1+2 + nạp thêm, gồm VAT)", (sc) => (sc && sc.L != null ? fmtVnd(sc.L) + "đ" : "—"))}
+                  {cdRow("r2", "% mốc ưu đãi cộng dồn mới", (sc) => (sc && sc.r2 != null ? fmtPct(sc.r2) : "—"), "text-red-700 font-bold", "bg-amber-100")}
+                  {cdRow("newTotal", "Ưu đãi theo mốc mới (tổng lũy kế)", (sc) => (sc && sc.newTotal != null ? fmtVnd(sc.newTotal) + "đ" : "—"), "text-red-700 font-bold", "bg-amber-100")}
+                  {cdRow(
+                    "baseRecv",
+                    cdN2 ? "− KM đã nhận (đã nạp Bước 1+2, không trừ Early Bird)" : "− Đã nhận trên lũy kế (Bước 1+2)",
+                    (sc) => (sc && sc.eligible && cdAccum.recv ? "−" + fmtVnd(cdAccum.recv) + "đ" : "—"),
+                    "text-slate-500",
+                  )}
+                  {cdRow("extra", "→ Ưu đãi CỘNG DỒN được cộng thêm", (sc) => (sc && sc.extra ? "+" + fmtVnd(sc.extra) + "đ" : "—"), "text-red-600 font-extrabold", "bg-amber-50")}
+                </tbody>
+                <tfoot>
+                  {!cdHidden["total"] && (
+                    <tr className="border-t-2 border-emerald-300 bg-emerald-100">
+                      <td className="px-4 py-3 font-extrabold text-slate-900">TỔNG ưu đãi NHẬN (cho lần nạp này)</td>
+                      {[0, 1, 2].map((i) => {
+                        const sc = cdScenarios[i];
+                        return (
+                          <td key={i} className="px-3 py-3 text-center font-extrabold text-base text-emerald-700">
+                            {sc ? fmtVnd(sc.total) + "đ" : "—"}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  )}
+                  {!cdHidden["pct"] && (
+                    <tr className="bg-amber-50 border-t border-amber-100">
+                      <td className="px-4 py-2.5 font-semibold text-slate-700">% hoàn / tiền nạp thêm (chưa VAT)</td>
+                      {[0, 1, 2].map((i) => {
+                        const sc = cdScenarios[i];
+                        return (
+                          <td key={i} className="px-3 py-2.5 text-center font-bold text-red-700">
+                            {sc && sc.pct != null ? sc.pct.toFixed(1) + "%" : "—"}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  )}
+                  {cdN2 && !cdHidden["finalRate"] && (
+                    <tr className="border-t-2 border-amber-400 bg-amber-200/70">
+                      <td className="px-4 py-3 font-extrabold text-red-800">
+                        Tỷ lệ KM thực tế cuối cùng
+                        <span className="block text-[11px] font-medium text-red-700/80">(trên tổng nạp, bao gồm 4% Early Bird)</span>
+                      </td>
+                      {[0, 1, 2].map((i) => {
+                        const sc = cdScenarios[i];
+                        return (
+                          <td key={i} className="px-3 py-3 text-center font-extrabold text-base text-red-800">
+                            {sc && sc.finalRate != null ? sc.finalRate.toFixed(1) + "%" : "—"}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  )}
+                </tfoot>
+              </table>
+            </div>
+          </div>
+
+          {/* BƯỚC 4 */}
+          {cdScenarios.some((sc) => sc) && (
+            <div>
+              <div className="px-1 mb-2 text-sm font-bold text-slate-800">BƯỚC 4 — Script tư vấn (cho từng phương án)</div>
+              <div className="space-y-3">
+                {cdScenarios.map((sc, i) =>
+                  sc ? (
+                    <div key={i} className="bg-slate-800 text-white rounded-2xl p-4">
+                      <div className="text-xs font-bold uppercase tracking-wide text-amber-300 mb-1.5">
+                        Phương án {i + 1} — nạp thêm {fmtVnd(sc.x)}đ
+                      </div>
+                      <p className="text-sm leading-relaxed">
+                        "Chào anh/chị. Bên em đang có chương trình <b>Siêu bão ưu đãi 13.7–27.7</b>. Trong đợt này, anh/chị chỉ cần nạp thêm <b className="text-amber-300">{fmtVnd(sc.x)}đ</b> là nhận ngay tới <b className="text-amber-300">{sc.pct != null ? sc.pct.toFixed(1) : "0"}%</b> cho lần nạp này, tương đương <b className="text-amber-300">{fmtVnd(sc.total)}đ</b> ưu đãi
+                        {sc.extra ? ` (trong đó ${fmtVnd(sc.extra)}đ là phần cộng dồn cộng thêm)` : ""}. Anh/chị nạp sớm để đạt mốc ưu đãi cao nhất nhé!"
+                      </p>
+                      <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div className="bg-white/10 rounded-xl px-3 py-2">
+                          <div className="text-[10px] uppercase tracking-wide text-white/60">Lũy kế</div>
+                          <div className="text-sm font-bold text-white">{sc.eligible && sc.L != null ? fmtVnd(sc.L) + "đ" : fmtVnd(sc.x) + "đ"}</div>
+                        </div>
+                        <div className="bg-white/10 rounded-xl px-3 py-2">
+                          <div className="text-[10px] uppercase tracking-wide text-white/60">Mốc KM sau cộng gộp</div>
+                          <div className="text-sm font-bold text-amber-300">{sc.eligible && sc.r2 != null ? fmtPct(sc.r2) : sc.r1 != null ? fmtPct(sc.r1) : "—"}</div>
+                        </div>
+                        <div className="bg-white/10 rounded-xl px-3 py-2">
+                          <div className="text-[10px] uppercase tracking-wide text-white/60">Tổng tiền KM sau cộng gộp</div>
+                          <div className="text-sm font-bold text-emerald-300">{sc.eligible && sc.newTotal != null ? fmtVnd(sc.newTotal) + "đ" : fmtVnd(sc.total) + "đ"}</div>
+                        </div>
+                        {cdN2 && (
+                          <div className="bg-amber-400/20 rounded-xl px-3 py-2 border border-amber-300/40">
+                            <div className="text-[10px] uppercase tracking-wide text-amber-200/80">Tỷ lệ thực tế (gồm EB)</div>
+                            <div className="text-sm font-extrabold text-amber-200">{sc.finalRate != null ? sc.finalRate.toFixed(1) + "%" : "—"}</div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ) : null
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+        <div id="sec-detail" className={`mt-6${secVis[2] ? "" : " hidden"}`}>
+          <div className="flex items-center gap-3 mb-3 bg-gradient-to-r from-amber-100 via-amber-50 to-transparent rounded-xl px-3 py-2 border-l-4 border-red-600">
+          <span className="w-8 h-8 rounded-lg bg-red-700 text-white font-extrabold flex items-center justify-center text-base shrink-0">2</span>
+          <h2 className="text-lg sm:text-xl font-bold text-slate-900">Bảng khuyến mãi chi tiết — {custType === "individual" ? "Khách hàng cá nhân" : "Khách hàng doanh nghiệp"}</h2>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3 bg-slate-50 border border-slate-100 rounded-xl px-3 py-2">
+          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide inline-flex items-center gap-1.5">
+            <SlidersHorizontal size={14} /> Ẩn/hiện cột tỷ lệ %:
+          </span>
+          {[
+            ["base", "Tỷ lệ KM tháng 7"],
+            ["flash", isSieuBao || cdN2 ? "Tỷ lệ Siêu bão cộng dồn" : "Tỷ lệ Flash sale"],
+            ["total", "Tổng tỷ lệ"],
+          ].map(([k, lbl]) => (
+            <label key={k} className="flex items-center gap-1.5 text-sm text-slate-700 cursor-pointer select-none">
+              <input type="checkbox" checked={!detailRateHidden[k]} onChange={() => setDetailRateHidden((h) => ({ ...h, [k]: !h[k] }))} className="w-4 h-4 accent-red-600 cursor-pointer" />
+              <span className={detailRateHidden[k] ? "text-slate-400 line-through" : ""}>{lbl}</span>
+            </label>
+          ))}
+        </div>
+        <div className={tplBg ? "relative w-full rounded-2xl overflow-hidden shadow-sm" : "bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden"} style={tplBg ? { aspectRatio: "1 / 1", backgroundImage: `url(${tplBg})`, backgroundSize: "cover", backgroundPosition: "center", containerType: "inline-size" } : undefined}>
+          <div ref={bandRef} className={tplBg ? "absolute flex items-center justify-center overflow-hidden" : ""} style={tplBg ? { left: "4%", top: "34%", width: "92%", height: "53%" } : undefined}>
+            <div style={tplBg ? { transform: `scale(${detailScale})`, transformOrigin: "center center" } : undefined}>
+            <div ref={capRef} id="cap-detail" className={tplBg ? "bg-white rounded-lg shadow-lg inline-block" : "overflow-x-auto"}>
+            <table className="w-full text-sm border-collapse">
+              {colgroupFor("detail", nDetail)}
+              <thead className="bg-gradient-to-r from-red-600 to-red-800 text-white">
+                {resizeRowFor("detail", nDetail)}
+                <tr className="text-xs">
+                  <th rowSpan={2} className="px-3 py-2 font-bold border border-white/15 align-middle leading-tight">GIÁ TRỊ HĐ<br /><span className="font-normal opacity-90">(Bao gồm VAT)</span></th>
+                  <th colSpan={(dRate.base ? 1 : 0) + 1} className="px-3 py-2 font-bold border border-white/15 leading-tight">KHUYẾN MÃI THÁNG 7<br /><span className="font-normal opacity-90">01/07 - 31/07</span></th>
+                  <th colSpan={(dRate.flash ? 1 : 0) + 1} className="px-3 py-2 font-bold border border-white/15 leading-tight">
+                    {isSieuBao || cdN2 ? (
+                      <>SIÊU BÃO KM CỘNG DỒN<br /><span className="font-normal opacity-90">13/07 - 27/07</span></>
+                    ) : (
+                      <>FLASH SALE<br /><span className="font-normal opacity-90">01/07 - 07/07</span></>
+                    )}
+                  </th>
+                  {dRate.total && <th rowSpan={2} className="px-3 py-2 font-bold border border-white/15 align-middle">TỔNG TỶ LỆ</th>}
+                  <th rowSpan={2} className="px-3 py-2 font-bold border border-white/15 align-middle">TỔNG TIỀN KM</th>
+                </tr>
+                <tr className="text-[11px]">
+                  {dRate.base && <th className="px-3 py-1.5 font-semibold border border-white/15">Tỷ lệ KM</th>}
+                  <th className="px-3 py-1.5 font-semibold border border-white/15">Tiền KM</th>
+                  {dRate.flash && <th className="px-3 py-1.5 font-semibold border border-white/15">Tỷ lệ KM</th>}
+                  <th className="px-3 py-1.5 font-semibold border border-white/15">Tiền KM</th>
+                </tr>
+              </thead>
+              <tbody>
+                {amounts2.map((amtStr, i) => {
+                  const amount = parseDigits(amtStr);
+                  const tier = findTier(tiers, amount);
+                  const baseRate = tier ? tier.base : null; // 31 ngày vàng (nhận ngay)
+                  const m = (rate) => bonusMoney(amount, rate); // tiền KM trên giá trị trước VAT
+                  const baseMoney = m(baseRate);
+
+                  let flashInc, flashMoney, totalRate, totalMoney;
+                  let n2mode = false,
+                    n2elig = false;
+                  if (cdN2 && amount != null && tier) {
+                    // Nhóm 2: coi mỗi dòng là "nạp thêm" trên nền lũy kế đã nạp (cdP) → tính cộng dồn
+                    n2mode = true;
+                    const L2 = cdP + amount;
+                    n2elig = cdP > 0 && amount >= cdGate && L2 >= cdThreshold;
+                    let benefit2 = baseMoney;
+                    if (n2elig) {
+                      const tl = findTier(tiers, L2);
+                      const r2b = cdBonusRate(tl);
+                      const nt = r2b != null ? bonusMoney(L2, r2b) : null;
+                      benefit2 = nt != null ? Math.max(0, nt - cdBaseRecv) : baseMoney;
+                    }
+                    totalMoney = benefit2;
+                    totalRate = amount ? (benefit2 / preVat(amount)) * 100 : null;
+                    flashMoney = Math.max(0, benefit2 - baseMoney);
+                    flashInc = totalRate != null && baseRate != null ? totalRate - baseRate : 0; // % cộng dồn cộng thêm (biên)
+                  } else {
+                    const cdEligible = tier != null && amount != null && amount >= cdThreshold; // đủ điều kiện cộng dồn GĐ2
+                    flashInc = isSieuBao ? (cdEligible && tier ? cdBonusRate(tier) - tier.base : 0) : tier && isFlash ? tier.flash - tier.base : null; // 13–27/7: phần cộng dồn cộng thêm (chỉ bậc có Siêu bão)
+                    totalRate = tier ? (isFlash ? tier.flash : isSieuBao && cdEligible ? cdBonusRate(tier) : tier.base) : null;
+                    flashMoney = m(flashInc);
+                    totalMoney = m(totalRate);
+                  }
+                  const topPkg = findTopPackage(amount); // gói VIP cao nhất đủ điều kiện
+                  const kmMult = pkgTimeMultiplier(amount, topPkg); // hệ số nhân theo số gói mua
+                  const kmMonths = topPkg ? topPkg.km * kmMult : null;
+
+                  return (
+                    <tr key={i} style={{ height: rowH["detail"]?.[i] ? rowH["detail"][i] + "px" : undefined }} className={`border-t border-slate-100 ${i % 2 ? "bg-rose-50/40" : ""}`}>
+                      {/* Ô nhập */}
+                      <td className="px-3 py-3 align-top min-w-[132px] w-[150px] relative">
+                        {rowHandle("detail", i)}
+                        <div className="flex items-center gap-1.5">
+                          <div className="relative flex-1">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={amtStr}
+                              onChange={(e) => setAmount2(i, e.target.value)}
+                              placeholder={`Giá trị HĐ ${i + 1}…`}
+                              className="w-full py-2.5 pl-2.5 pr-6 rounded-xl bg-slate-100 text-sm font-bold text-slate-800 border border-transparent focus:border-red-500 focus:bg-white outline-none"
+                            />
+                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">đ</span>
+                          </div>
+                          {amounts2.length > 1 && (
+                            <button
+                              onClick={() => removeRow2(i)}
+                              title="Xoá dòng"
+                              data-html2canvas-ignore="true"
+                              className="shrink-0 w-7 h-7 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition"
+                            >
+                              <X size={15} />
+                            </button>
+                          )}
+                        </div>
+                        {topPkg &&
+                          (() => {
+                            const nameDef = topPkg.name;
+                            const detailDef = `Hoàn tiền ${topPkg.cashback}% · KM ${fmtMonths(kmMonths)} tháng`;
+                            const nameVal = pkgName[i] !== undefined ? pkgName[i] : nameDef;
+                            const detailVal = pkgDetail[i] !== undefined ? pkgDetail[i] : detailDef;
+                            const edited = (pkgName[i] !== undefined && pkgName[i] !== nameDef) || (pkgDetail[i] !== undefined && pkgDetail[i] !== detailDef);
+                            return (
+                              <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px]">
+                                <span className="text-slate-500 shrink-0">Gán gói tin:</span>
+                                <input
+                                  value={nameVal}
+                                  onChange={(e) => setPkgName((p) => ({ ...p, [i]: e.target.value }))}
+                                  title="Tên gói (tự tô màu theo brand)"
+                                  className={`bg-transparent border-b border-dashed border-slate-300 focus:border-red-400 focus:outline-none font-bold ${pkgNameColor(nameVal)}`}
+                                  style={{ width: `${Math.max(6, nameVal.length + 1)}ch` }}
+                                />
+                                <input
+                                  value={detailVal}
+                                  onChange={(e) => setPkgDetail((p) => ({ ...p, [i]: e.target.value }))}
+                                  title="Chi tiết KM gói tin — sale có thể chỉnh theo yêu cầu KH"
+                                  className="flex-1 min-w-[120px] bg-transparent border-b border-dashed border-slate-300 focus:border-red-400 focus:outline-none text-slate-600 px-0.5"
+                                />
+                                {edited && (
+                                  <button
+                                    onClick={() => {
+                                      setPkgName((p) => { const n = { ...p }; delete n[i]; return n; });
+                                      setPkgDetail((p) => { const n = { ...p }; delete n[i]; return n; });
+                                    }}
+                                    title="Khôi phục mặc định"
+                                    data-html2canvas-ignore="true"
+                                    className="shrink-0 text-slate-400 hover:text-red-600 text-xs leading-none"
+                                  >
+                                    ↺
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()}
+                      </td>
+                      {/* KM tháng 7 - tỷ lệ */}
+                      {dRate.base && (
+                        <td className="px-3 py-3 text-center align-middle font-bold text-slate-800">
+                          {baseRate != null ? fmtPct(baseRate) : <span className="text-slate-300 font-normal">—</span>}
+                        </td>
+                      )}
+                      {/* KM tháng 7 - tiền */}
+                      <td className="px-3 py-3 text-center align-middle text-slate-700 whitespace-nowrap">
+                        {baseMoney != null ? `${fmtVnd(baseMoney)}đ` : <span className="text-slate-300">—</span>}
+                      </td>
+                      {/* Flash sale - tỷ lệ */}
+                      {dRate.flash && (
+                        <td className="px-3 py-3 text-center align-middle font-bold text-red-600">
+                          {flashInc != null ? flashInc > 0 ? `+${Number.isInteger(flashInc) ? flashInc : flashInc.toFixed(1)}%` : "—" : <span className="text-slate-300 font-normal">—</span>}
+                        </td>
+                      )}
+                      {/* Flash sale - tiền */}
+                      <td className="px-3 py-3 text-center align-middle text-red-600 whitespace-nowrap">
+                        {flashMoney != null && flashInc > 0 ? `+${fmtVnd(flashMoney)}đ` : <span className="text-slate-300">—</span>}
+                      </td>
+                      {/* Tổng tỷ lệ */}
+                      {dRate.total && (
+                        <td className="px-3 py-3 text-center align-middle bg-emerald-50/50 whitespace-nowrap">
+                          {totalRate != null ? <span className="font-bold text-emerald-700 text-base">{fmtPct(totalRate)}</span> : <span className="text-slate-300">—</span>}
+                        </td>
+                      )}
+                      {/* Tổng tiền KM */}
+                      <td className="px-3 py-3 text-center align-middle bg-emerald-50/50 whitespace-nowrap">
+                        {totalMoney != null ? <span className="font-bold text-emerald-700 text-base">{fmtVnd(totalMoney)}đ</span> : <span className="text-slate-300">—</span>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+              </div>
+              </div>
+            </div>
+            {tplBg && (phone.trim() || contactName.trim()) && (
+              <div
+                ref={contactRef}
+                className="absolute flex flex-col items-center justify-center pointer-events-none"
+                style={{
+                  left: custType === "individual" ? "83.5%" : "80%",
+                  top: "93.5%",
+                  transform: "translate(-50%, -50%)",
+                  width: "28%",
+                  height: "9%",
+                  textAlign: "center",
+                  color: "#F5C542",
+                  lineHeight: 1.12,
+                  textShadow: "0 1px 2px rgba(0,0,0,0.28)",
+                }}
+              >
+                {phone.trim() && (
+                  <div ref={phoneLineRef} style={{ whiteSpace: "nowrap", fontWeight: 800 }}>
+                    {phone.trim()}
+                  </div>
+                )}
+                {contactName.trim() && (
+                  <div ref={nameLineRef} style={{ whiteSpace: "nowrap", fontWeight: 600 }}>
+                    {contactName.trim()}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden mt-3">
+          <div data-html2canvas-ignore="true" className="px-4 py-3 border-t border-slate-100 flex items-center justify-between flex-wrap gap-2">
+            <button
+              onClick={addRow2}
+              disabled={amounts2.length >= 10}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-red-700 hover:text-red-800 disabled:text-slate-300 disabled:cursor-not-allowed"
+            >
+              <Plus size={16} /> Thêm gói
+            </button>
+            <span className="text-xs text-slate-400">{amounts2.length}/10 gói</span>
+          </div>
+
+          <div className="px-4 py-3 border-t border-slate-100 bg-slate-50 text-xs text-slate-500 space-y-1">
+            <p>• <b>Giá trị HĐ đã gồm VAT 8%.</b> Tiền KM = giá trị nạp sau VAT (số nhập ÷ 1,08) × tỷ lệ KM tương ứng.</p>
+            {isSieuBao ? (
+              <>
+                <p>• <b>Khuyến mãi tháng 7</b> = ưu đãi "31 ngày vàng" (nhận ngay). <b>Siêu bão KM cộng dồn (13/07–27/07)</b> = phần <b>+10%</b> cộng dồn cho GD đủ điều kiện ({custType === "individual" ? "≥ 3 triệu" : "≥ 10 triệu"}); HSD phần cộng dồn: 90 ngày.</p>
+                <p>• <b>Tổng tỷ lệ / Tổng tiền KM</b> = tổng mức cộng dồn (31 ngày vàng + 10%). Bảng minh hoạ theo từng giao dịch; mức cộng dồn thực tế tính trên tổng nạp lũy kế ở công cụ mục 1.</p>
+              </>
+            ) : (
+              <>
+                <p>• <b>Khuyến mãi tháng 7</b> = ưu đãi "31 ngày vàng" (01/07–31/07). <b>Flash sale</b> = phần cộng thêm <b>+4%</b> khi nạp sớm 01/07–07/07 (cá nhân ≥ 5 triệu, doanh nghiệp ≥ 10 triệu).</p>
+                <p>• <b>Tổng tỷ lệ / Tổng tiền KM</b> = mức cao nhất khách nhận được nếu nạp trong tuần Flash sale (31 ngày vàng + Flash sale).</p>
+              </>
+            )}
+          </div>
+        </div>
+        </div>
+
+        {/* Bảng bối cảnh & cơ sở thuyết phục */}
+        <div id="sec-context" className="mt-6 mb-6">
+          {accHeader(3, "Bối cảnh & Cơ sở thuyết phục")}
+          {secVis[3] && (
+          <div className="mt-3">
+          <p className="text-sm text-slate-500 mb-3">
+            Mùa Khuyến Mãi Lớn, mức ưu đãi cao hơn đáng kể so với tháng thường (BAU). Trả góp giúp khách tận dụng ngay dù chưa có sẵn toàn bộ ngân sách.
+          </p>
+
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-x-auto">
+            <table id="cap-context" className="w-full text-sm">
+              {colgroupFor("context", 5)}
+              <thead>
+                {resizeRowFor("context", 5)}
+                <tr className="text-white text-xs uppercase tracking-wide">
+                  <th className="text-left font-bold px-4 py-3 bg-red-800 min-w-[170px]">Mức nạp</th>
+                  <th className="text-center font-bold px-3 py-3 bg-red-800">Nhóm tier</th>
+                  <th className="text-center font-bold px-3 py-3 bg-slate-500 whitespace-nowrap">Tháng thường (BAU)</th>
+                  <th className="text-center font-bold px-3 py-3 bg-red-600 whitespace-nowrap">Tháng KM Lớn</th>
+                  <th className="text-center font-bold px-3 py-3 bg-emerald-600 whitespace-nowrap">Chênh lệch giá trị</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ctxRows.map((r, i) => (
+                  <tr key={i} style={{ height: rowH["context"]?.[i] ? rowH["context"][i] + "px" : undefined }} className={`border-t border-slate-100 ${i % 2 ? "bg-rose-50/40" : ""}`}>
+                    <td className="px-4 py-3 align-middle relative">
+                      {rowHandle("context", i)}
+                      <div className="flex items-center gap-1.5">
+                        <div className="relative flex-1">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={r.s}
+                            onChange={(e) => setAmount4(i, e.target.value)}
+                            placeholder={`Mức nạp ${i + 1}…`}
+                            className="w-full py-2.5 pl-3 pr-7 rounded-xl bg-slate-100 text-sm font-bold text-red-700 border border-transparent focus:border-red-500 focus:bg-white outline-none"
+                          />
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">đ</span>
+                        </div>
+                        {amounts4.length > 1 && (
+                          <button onClick={() => removeRow4(i)} title="Xoá dòng" data-html2canvas-ignore="true" className="shrink-0 w-7 h-7 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition">
+                            <X size={15} />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-3 py-3 text-center align-middle text-slate-600">
+                      {r.tier ? shortTier(r.tier) : <span className="text-slate-300">—</span>}
+                    </td>
+                    <td className="px-3 py-3 text-center align-middle text-slate-500">
+                      {r.normalMoney != null ? <>{fmtPct(r.normalRate)} → {fmtVnd(r.normalMoney)}đ</> : <span className="text-slate-300">—</span>}
+                    </td>
+                    <td className="px-3 py-3 text-center align-middle font-bold text-red-600">
+                      {r.kmMoney != null ? (
+                        <>
+                          {fmtPct(r.kmRate)} → {fmtVnd(r.kmMoney)}đ
+                          <div className="text-[10px] font-normal text-slate-400 mt-0.5">{hsdText(curMonth, day)}</div>
+                        </>
+                      ) : (
+                        <span className="text-slate-300">—</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-3 text-center align-middle font-bold text-emerald-700 text-base">
+                      {r.diff != null ? `+${fmtVnd(r.diff)}đ` : <span className="text-slate-300 font-normal">—</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div data-html2canvas-ignore="true" className="px-4 py-2.5 border-t border-slate-100 flex items-center justify-between">
+              <button onClick={addRow4} disabled={amounts4.length >= 10} className="inline-flex items-center gap-1.5 text-sm font-semibold text-red-700 hover:text-red-800 disabled:text-slate-300 disabled:cursor-not-allowed">
+                <Plus size={16} /> Thêm mức nạp
+              </button>
+              <span className="text-xs text-slate-400">{amounts4.length}/10</span>
+            </div>
+          </div>
+
+          {/* Callout chốt sale */}
+          <div className="mt-3 rounded-2xl bg-red-50 border border-red-100 p-4 flex items-start gap-4">
+            <div className="w-11 h-11 rounded-full bg-red-600 text-white flex items-center justify-center shrink-0">
+              <AlertTriangle size={22} />
+            </div>
+            <div>
+              <div className="text-red-700 font-bold text-sm uppercase tracking-wide mb-1">Điểm mấu chốt cần nhớ</div>
+              <p className="text-slate-700 text-[15px] leading-relaxed">
+                Chờ đến tháng sau, khách mất khoản chênh lệch{" "}
+                <b className="text-red-600">
+                  {ctxMin != null ? `${fmtTrieu(ctxMin)} – ${fmtTrieu(ctxMax)} triệu đồng` : "— triệu đồng"}
+                </b>{" "}
+                — chính khoản đủ để trả phí trả góp và vẫn còn lợi.
+              </p>
+            </div>
+          </div>
+          </div>
+          )}
+        </div>
+
+        {/* Phân tích lợi ích theo gói */}
+        <div id="sec-analysis" className="mt-6">
+          {accHeader(4, "Phân tích lợi ích theo gói")}
+          {secVis[4] && (
+          <div className="mt-3">
+
+          <div id="cap-analysis">
+          {/* Banner đỏ */}
+          <div className="rounded-t-2xl bg-gradient-to-r from-red-600 to-red-800 text-white p-5 flex flex-col lg:flex-row lg:items-center gap-4">
+            <div className="flex items-center gap-3 flex-1">
+              <div className="w-12 h-12 rounded-full bg-yellow-400 text-red-800 flex items-center justify-center shrink-0">
+                <Gift size={24} />
+              </div>
+              <div className="flex-1">
+                <label className="text-xs text-white/70 uppercase tracking-wide">Giá trị gói nạp (gồm VAT)</label>
+                <div className="relative mt-1 max-w-xs">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={amount3}
+                    onChange={(e) => setAmount3(fmtVnd(parseDigits(e.target.value)))}
+                    placeholder="Nhập số tiền…"
+                    className="w-full bg-white/15 placeholder-white/50 text-white text-2xl font-extrabold py-1.5 px-3 pr-8 rounded-lg border border-white/20 focus:bg-white/25 focus:border-white/50 outline-none"
+                  />
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-white/60">đ</span>
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-col gap-2 lg:items-end">
+              <div className="text-sm text-white/90">
+                Tháng thường (BAU):{" "}
+                <b>{normalRate3 != null && amt3 != null ? fmtPct(normalRate3) : "—"}</b>
+                {normalMoney3 != null && <> → <b>{fmtVnd(normalMoney3)}đ</b></>}
+              </div>
+              <div className="bg-yellow-400 text-red-900 font-bold px-4 py-2 rounded-lg text-sm">
+                KM lớn tháng 7: {promo3 != null ? fmtPct(promo3) : "—"}
+                {kmMoney3 != null && <> = {fmtVnd(kmMoney3)}đ</>}
+                {kmMoney3 != null && <div className="text-[10px] font-normal text-red-800/80 mt-0.5">{hsdText(curMonth, day)}</div>}
+              </div>
+            </div>
+          </div>
+
+          {/* Bảng phương án */}
+          <div className="bg-white rounded-b-2xl shadow-sm border border-t-0 border-slate-100 overflow-x-auto">
+            <table className="w-full text-sm">
+              {colgroupFor("analysis", 6)}
+              <thead>
+                {resizeRowFor("analysis", 6)}
+                <tr className="text-xs uppercase tracking-wide text-slate-600">
+                  <th className="text-left font-bold px-4 py-3 bg-slate-100">Kỳ hạn</th>
+                  <th className="text-center font-bold px-3 py-3 bg-slate-100 whitespace-nowrap">Phí {bank?.name}</th>
+                  <th className="text-center font-bold px-3 py-3 bg-slate-100">Tiền phí phải trả</th>
+                  <th className="text-center font-bold px-3 py-3 bg-slate-100">KM nhận được</th>
+                  <th className="text-center font-bold px-3 py-3 bg-emerald-600 text-white">✓ Lợi ích ròng</th>
+                  <th className="text-center font-bold px-3 py-3 bg-slate-100 whitespace-nowrap">Trả/tháng (ước tính)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {TERMS.map((term, ti) => {
+                  const rate = bank.r[ti];
+                  const ready = amt3 != null && kmMoney3 != null && rate != null;
+                  const feeMoney = ready ? roundD((amt3 * rate) / 100) : null; // phí trả góp tính trên giá trị GỒM VAT
+                  const netMoney = ready ? kmMoney3 - feeMoney : null;
+                  const monthly = ready ? roundD((amt3 * (1 + rate / 100)) / term) : null; // (gồm VAT + phí) ÷ số tháng
+                  const pos = netMoney != null && netMoney >= 0;
+                  return (
+                    <tr key={term} style={{ height: rowH["analysis"]?.[ti] ? rowH["analysis"][ti] + "px" : undefined }} className={`border-t border-slate-100 ${ti % 2 ? "bg-rose-50/40" : ""}`}>
+                      <td className="px-4 py-3 font-bold text-red-700 relative">{rowHandle("analysis", ti)}{term} tháng</td>
+                      <td className="px-3 py-3 text-center text-slate-600">{rate == null ? <span className="text-slate-300">—</span> : fmtPct(rate)}</td>
+                      <td className="px-3 py-3 text-center font-semibold text-amber-600">{feeMoney != null ? `${fmtVnd(feeMoney)}đ` : <span className="text-slate-300">—</span>}</td>
+                      <td className="px-3 py-3 text-center font-semibold text-red-600">{kmMoney3 != null && rate != null ? `${fmtVnd(kmMoney3)}đ` : <span className="text-slate-300">—</span>}</td>
+                      <td className="px-3 py-3 text-center">
+                        {netMoney != null ? (
+                          <span className={`font-bold text-base ${pos ? "text-emerald-700" : "text-red-500"}`}>{netMoney >= 0 ? "+" : ""}{fmtVnd(netMoney)}đ</span>
+                        ) : <span className="text-slate-300">—</span>}
+                      </td>
+                      <td className="px-3 py-3 text-center text-slate-500 whitespace-nowrap">{monthly != null ? `~${fmtVnd(monthly)}đ` : <span className="text-slate-300">—</span>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div data-html2canvas-ignore="true" className="px-4 py-3 border-t border-slate-100 bg-slate-50 text-xs text-slate-500 space-y-1">
+              <p>• <b>KM nhận được</b> = giá trị sau VAT 8% × tỷ lệ KM theo ngày nạp ({promo3 != null ? fmtPct(promo3) : "—"}, ngày {day}/{curMonth} · {depProgLabel(curMonth, day)}). <b>Tiền phí phải trả</b> = giá trị gói nạp (gồm VAT) × phí trả góp của {bank?.name}.</p>
+              <p>• <b>Lợi ích ròng</b> = KM nhận được − tiền phí phải trả. <b>Trả/tháng</b> = (giá trị gồm VAT + phí) ÷ số tháng (ước tính, làm tròn đến đồng).</p>
+            </div>
+          </div>
+          </div>
+          </div>
+          )}
+        </div>
+
+        {/* Bảng tính phương án trả góp */}
+        <div id="sec-installment" className="mt-6">
+          {accHeader(5, custType === "individual" ? "Bảng tính phương án trả góp — Khách hàng cá nhân" : "Bảng tính phương án trả góp — Khách hàng doanh nghiệp")}
+          {secVis[5] && (
+          <div className="mt-3">
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-end flex-wrap gap-2 relative">
+            <span className="text-xs text-slate-500">
+              Trả góp qua <b>{bank?.name}</b> · ngày nạp{" "}
+              <button
+                onClick={() => {
+                  setTopCalMonth(curMonth);
+                  setInstCalOpen((o) => !o);
+                }}
+                className="inline-flex items-center gap-1 font-semibold text-red-700 hover:text-red-800 underline decoration-dotted underline-offset-2"
+              >
+                <CalendarDays size={13} />
+                {day}/{curMonth}/2026
+                <ChevronDown size={12} className={`transition-transform ${instCalOpen ? "rotate-180" : ""}`} />
+              </button>{" "}
+              · KM: <b>{depProgLabel(curMonth, day)}</b>
+            </span>
+            {instCalOpen && (
+              <>
+                <div className="fixed inset-0 z-10" onClick={() => setInstCalOpen(false)} />
+                <div className="absolute right-4 top-full z-20 mt-1 bg-white rounded-xl shadow-lg border border-slate-200 p-3 w-64">
+                  <div className="flex items-center justify-between mb-2">
+                    <button onClick={() => setTopCalMonth((m) => Math.max(1, m - 1))} className="w-6 h-6 rounded-lg hover:bg-slate-100 text-slate-500 font-bold leading-none">‹</button>
+                    <span className="text-xs font-bold text-slate-700">Tháng {topCalMonth}/2026</span>
+                    <button onClick={() => setTopCalMonth((m) => Math.min(12, m + 1))} className="w-6 h-6 rounded-lg hover:bg-slate-100 text-slate-500 font-bold leading-none">›</button>
+                  </div>
+                  <div className="grid grid-cols-7 gap-1 text-center">
+                    {["CN", "T2", "T3", "T4", "T5", "T6", "T7"].map((d) => (
+                      <div key={d} className="text-[10px] font-semibold text-slate-400">{d}</div>
+                    ))}
+                    {topCalCells.map((d, i) => {
+                      if (d === null) return <div key={`e${i}`} />;
+                      const isCd = topCalMonth === 7 && d >= 13 && d <= 27;
+                      const flashDay = topCalMonth === 7 && d <= 7;
+                      const selected = topCalMonth === curMonth && d === day;
+                      return (
+                        <button
+                          key={d}
+                          onClick={() => {
+                            setDay(d);
+                            setCurMonth(topCalMonth);
+                            setInstCalOpen(false);
+                          }}
+                          className={`aspect-square text-xs rounded-lg font-medium transition ${
+                            selected ? "bg-emerald-600 text-white shadow" : isCd ? "bg-amber-100 text-red-700 font-bold hover:bg-amber-200 ring-1 ring-amber-300" : flashDay ? "bg-red-50 text-red-600 hover:bg-red-100" : "text-slate-600 hover:bg-slate-100"
+                          }`}
+                        >
+                          {d}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-slate-400 leading-relaxed">13–27/7: Siêu bão · 1–7/7: Flash · ngày khác T7: 31 ngày vàng · từ T8: tháng thường.</div>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div id="cap-installment" className="overflow-x-auto">
+            <table className="w-full text-sm">
+              {colgroupFor("installment", 6)}
+              <thead>
+                {resizeRowFor("installment", 6)}
+                <tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wide">
+                  <th className="text-left font-semibold px-4 py-3 min-w-[200px]">Gói nạp (Gồm VAT)</th>
+                  <th className="text-center font-semibold px-3 py-3">
+                    Khuyến mãi T7
+                  </th>
+                  {TERMS.map((t) => (
+                    <th key={t} className="text-center font-semibold px-3 py-3 whitespace-nowrap">
+                      {t} tháng
+                      <span className="block text-[10px] text-slate-400 normal-case font-normal">Lợi ích ròng · góp/tháng</span>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {amounts.map((amtStr, i) => {
+                  const amount = parseDigits(amtStr);
+                  const tier = findTier(tiers, amount);
+                  const promo = tier ? depRate(curMonth, day, amount) : null; // KM theo ngày nạp
+                  const tooLow = amount != null && tier == null;
+                  return (
+                    <tr key={i} style={{ height: rowH["installment"]?.[i] ? rowH["installment"][i] + "px" : undefined }} className="border-t border-slate-100">
+                      {/* Ô nhập tiền */}
+                      <td className="px-4 py-3 align-top relative">
+                        {rowHandle("installment", i)}
+                        <div className="relative">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={amtStr}
+                            onChange={(e) => setAmount(i, e.target.value)}
+                            placeholder={`Nhập số tiền gói ${i + 1}…`}
+                            className="w-full py-2.5 pl-3 pr-10 rounded-xl bg-slate-100 text-sm font-semibold text-slate-800 border border-transparent focus:border-emerald-500 focus:bg-white outline-none"
+                          />
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">đ</span>
+                        </div>
+                        {tooLow && (
+                          <div className="mt-1.5 text-[11px] text-amber-600">
+                            Dưới mức tối thiểu ({fmtVnd(tiers[0].min)}đ) — chưa đủ điều kiện hưởng KM tháng 7.
+                          </div>
+                        )}
+                      </td>
+                      {/* Khuyến mãi (tiền) */}
+                      <td className="px-3 py-3 text-center align-middle">
+                        {promo != null && amount != null ? (
+                          <>
+                            <div className="font-bold text-emerald-700 text-lg leading-tight">{fmtVnd(bonusMoney(amount, promo))}đ</div>
+                            <div className="text-[11px] text-slate-400">{fmtPct(promo)}</div>
+                            <div className="text-[10px] text-slate-400 mt-0.5 leading-tight">{hsdText(curMonth, day)}</div>
+                          </>
+                        ) : promo != null ? (
+                          <span className="font-bold text-emerald-700 text-base">{fmtPct(promo)}</span>
+                        ) : (
+                          <span className="text-slate-300">—</span>
+                        )}
+                      </td>
+                      {/* Lợi ích ròng (tiền) + tiền góp mỗi tháng */}
+                      {bank.r.map((rate, ti) => {
+                        const term = TERMS[ti];
+                        if (rate == null || promo == null) {
+                          return (
+                            <td key={ti} className="px-2 py-3 text-center align-middle">
+                              <span className="text-slate-300">—</span>
+                            </td>
+                          );
+                        }
+                        const net = promo - rate; // lợi ích ròng (%)
+                        const netMoney = amount != null ? bonusMoney(amount, promo) - roundD((amount * rate) / 100) : null; // KM (sau VAT) − phí (gồm VAT)
+                        const monthly = amount != null ? roundD((amount * (1 + rate / 100)) / term) : null; // (gồm VAT + phí) ÷ số tháng
+                        const pos = netMoney != null ? netMoney >= 0 : net >= 0;
+                        return (
+                          <td key={ti} className="px-2 py-3 text-center align-middle">
+                            {netMoney != null ? (
+                              <div className={`font-bold text-lg leading-tight ${pos ? "text-emerald-600" : "text-red-500"}`}>
+                                {netMoney >= 0 ? "+" : ""}{fmtVnd(netMoney)}đ
+                              </div>
+                            ) : (
+                              <div className="text-slate-300 text-sm">Nhập tiền</div>
+                            )}
+                            {monthly != null && (
+                              <div className="text-[11px] text-slate-400 mt-1 whitespace-nowrap">{fmtVnd(monthly)}đ/th</div>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="px-4 py-3 border-t border-slate-100 bg-slate-50 text-xs text-slate-500 space-y-1">
+            <p>• <b>Khuyến mãi T7</b>: tỷ lệ KM cộng vào tài khoản. Tiền KM = <b>giá trị nạp sau VAT 8%</b> (số nhập ÷ 1,08) × tỷ lệ KM. HSD "31 ngày vàng": 180 ngày (mức thấp nhất 30 ngày); phần +4% Flash sale HSD 90 ngày.</p>
+            <p>• <b>Lợi ích ròng</b> = tiền KM (tính trên giá sau VAT 8%) − chi phí lãi trả góp (tính trên giá trị <b>gồm VAT</b>) của {bank?.name}. Số dương = phần KM vẫn cao hơn tiền lãi vay.</p>
+            <p>• <b>Góp/tháng</b> (dòng dưới) = (giá trị <b>gồm VAT</b> × (1 + lãi suất kỳ hạn)) ÷ số tháng. Đã làm tròn đến hàng đơn vị. Ô "—": ngân hàng không hỗ trợ kỳ hạn đó, hoặc chưa nhập tiền/chưa đủ điều kiện KM.</p>
+          </div>
+        </div>
+          </div>
+          )}
+        </div>
+
+        <p className="text-center text-xs text-slate-400 mt-4">Tiền nạp gốc HSD 365 ngày · Dữ liệu nội bộ Batdongsan.com.vn</p>
+      </div>
+    </div>
+  );
+}
